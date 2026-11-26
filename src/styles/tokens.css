@@ -1,0 +1,64 @@
+:root {
+  /* Colors - High-contrast senior-friendly monochrome wireframe palette */
+  --color-bg-page: #e9e9e9;
+  --color-bg-surface: #ffffff;
+  --color-bg-subtle: #f2f2f2;
+  --color-bg-muted: #e6e6e6;
+  --color-bg-placeholder: #d9d9d9;
+  --color-bg-primary: #222222;
+  --color-bg-primary-active: #111111;
+  --color-bg-selected: #f2f2f2;
+
+  --color-text-primary: #111111;
+  --color-text-secondary: #333333;
+  --color-text-muted: #555555;
+  --color-text-inverse: #ffffff;
+
+  --color-border: #b8b8b8;
+  --color-border-strong: #222222;
+  --color-border-subtle: #dcdcdc;
+
+  /* Accent accents for map & alerts */
+  --color-shelter-bg: #eef7e8;
+  --color-shelter-border: #4d8b31;
+  --color-shelter-text: #255314;
+  --color-route-walk: #222222;
+  --color-route-transit: #1f5fa8;
+  --color-danger-bg: #fff3f2;
+  --color-danger-border: #d9534f;
+
+  /* Senior-friendly typography scale */
+  --font-family-base:
+    'Pretendard Variable', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic',
+    'Noto Sans KR', system-ui, -apple-system, sans-serif;
+
+  --font-size-xs: 13px;
+  --font-size-sm: 15px;
+  --font-size-md: 17px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 28px;
+
+  --line-height-tight: 1.3;
+  --line-height-base: 1.45;
+  --line-height-relaxed: 1.6;
+
+  /* Spacing & Touch targets */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --touch-min: 48px;
+  --button-height-lg: 56px;
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+
+  /* Layout */
+  --app-max-width: 480px;
+  --page-padding-x: 20px;
+}

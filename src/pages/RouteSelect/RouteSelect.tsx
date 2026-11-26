@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { fetchRoutes } from '../../api/routeApi';
+import Button from '../../components/common/Button';
+import { useNavigationStore } from '../../store/useNavigationStore';
+import { useRouteStore } from '../../store/useRouteStore';
+import type { ApiError } from '../../types/api';
+import type { TransportMode } from '../../types/route';
+import * as S from './RouteSelect.styles';
+
+type RouteFetchStatus = 'loading' | 'success' | 'empty' | 'error';
+
+function withDirectionParticle(name: string): string {
+  const lastChar = name.trim().charCodeAt(name.trim().length - 1);
+  if (Number.isNaN(lastChar) || lastChar < 0xac00 || lastChar > 0xd7a3) {
+    return `${name}으로`;
+  }
+  const jongseong = (lastChar - 0xac00) % 28;
+  // 받침이 없거나 'ㄹ'(8) 받침이면 '로', 그 외는 '으로'
+  return jongseong === 0 || jongseong === 8 ? `${name}로` : `${name}으로`;
+}
+
+function RouteSelect() {
+  const navigate = useNavigate();
+
+  const origin = useRouteStore((state) => state.origin);
+  const destination = useRouteStore((state) => state.destination);
+  const transportMode = useRouteStore((state) => state.transportMode);
+  const routes = useRouteStore((state) => state.routes);
+  const selectedRouteId = useRouteStore((state) => state.selectedRouteId);
+  const setTransportMode = useRouteStore((state) => state.setTransportMode);
+  const setRoutes = useRouteStore((state) => state.setRoutes);
+  const selectRoute = useRouteStore((state) => state.selectRoute);
+
+  const startGuidance = useNavigationStore((state) => state.startGuidance);
+
+  const [fetchStatus, setFetchStatus] = useState<RouteFetchStatus>('loading');
+  const [errorMessage, setErrorMessage] = useState<string>('');
+  const abortRef = useRef<AbortController | null>(null);
+
+  const loadRoutes = useCallback(
+    async (mode: TransportMode) => {
+      if (!destination) return;
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setFetchStatus('loading');
+      setErrorMessage('');
+
+      try {
+        const list = await fetchRoutes({
+          origin,
+          destination,
+          mode,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        if (list.length === 0) {
+          setRoutes([]);
+          setFetchStatus('empty');
+          return;
+        }
+
+        setRoutes(list);
+        setFetchStatus('success');
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        const apiErr = err as Partial<ApiError>;
+        setErrorMessage(apiErr.message || '인터넷 연결을 확인해 주세요.');
+        setFetchStatus('error');
+      }
+    },
+    [destination, origin, setRoutes],
+  );
+
+  useEffect(() => {
+    if (!destination) return;
+    const id = window.setTimeout(() => {
+      void loadRoutes(transportMode);
+    }, 0);
+
+    return () => {
+      window.clearTimeout(id);
+      abortRef.current?.abort();
+    };
+  }, [destination, loadRoutes, transportMode]);
+
+  const handleModeChange = (mode: TransportMode) => {
+    if (mode === transportMode) return;
+    setTransportMode(mode);
+  };
+
+  const handleCancelLoading = () => {
+    abortRef.current?.abort();
+    navigate(-1);
+  };
+
+  const handleStartNavigation = () => {
+    if (!selectedRouteId && routes.length === 0) return;
+    startGuidance();
+    navigate('/navigation');
+  };
+
+  if (!destination) {
+    return (
+      <S.Container>
+        <S.TopBar>
+          <S.BackButton type="button" onClick={() => navigate('/main')}>
+            이전
+          </S.BackButton>
+          <S.PageTitle>길찾기</S.PageTitle>
+        </S.TopBar>
+
+        <S.CenterErrorPanel>
+          <S.StatusTitle>선택된 목적지가 없어요</S.StatusTitle>
+          <S.StatusDesc>먼저 목적지를 입력해 주세요.</S.StatusDesc>
+        </S.CenterErrorPanel>
+
+        <S.BottomActions>
+          <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
+            목적지 입력하기
+          </Button>
+        </S.BottomActions>
+      </S.Container>
+    );
+  }
+
+  const isSingleRoute = routes.length === 1;
+
+  return (
+    <S.Container>
+      <S.TopBar>
+        {fetchStatus === 'success' && (
+          <S.BackButton type="button" onClick={() => navigate(-1)}>
+            이전
+          </S.BackButton>
+        )}
+        <S.PageTitle>길찾기</S.PageTitle>
+      </S.TopBar>
+
+      {fetchStatus === 'loading' && (
+        <>
+          <S.StatusPanel role="status" aria-live="polite">
+            <S.StatusTitle>길을 찾고 있어요</S.StatusTitle>
+            <S.StatusDesc>추천 기준에 맞춰 걷기 편한 길을 찾아요.</S.StatusDesc>
+          </S.StatusPanel>
+          <S.BottomActions>
+            <Button variant="primary" fullWidth onClick={handleCancelLoading}>
+              검색 취소
+            </Button>
+          </S.BottomActions>
+        </>
+      )}
+
+      {fetchStatus === 'empty' && (
+        <>
+          <S.CenterErrorPanel role="alert">
+            <S.StatusTitle>경로를 찾지 못했어요</S.StatusTitle>
+            <S.StatusDesc>목적지를 바꿔서 다시 검색해 주세요.</S.StatusDesc>
+          </S.CenterErrorPanel>
+          <S.BottomActions>
+            <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
+              목적지 바꾸기
+            </Button>
+          </S.BottomActions>
+        </>
+      )}
+
+      {fetchStatus === 'error' && (
+        <>
+          <S.CenterErrorPanel role="alert">
+            <S.StatusTitle>경로를 찾지 못했어요</S.StatusTitle>
+            <S.StatusDesc>{errorMessage || '인터넷 연결을 확인해 주세요.'}</S.StatusDesc>
+          </S.CenterErrorPanel>
+          <S.BottomActions>
+            <Button variant="primary" fullWidth onClick={() => void loadRoutes(transportMode)}>
+              다시 시도
+            </Button>
+          </S.BottomActions>
+        </>
+      )}
+
+      {fetchStatus === 'success' && (
+        <>
+          <S.HeaderBlock>
+            <S.RouteHeading>
+              {isSingleRoute
+                ? '갈 수 있는 길을 찾았어요'
+                : `${withDirectionParticle(destination.name)} 가는 길`}
+            </S.RouteHeading>
+            <S.RouteSubHeading>
+              {isSingleRoute
+                ? '찾은 길 1개를 보여드려요'
+                : transportMode === 'transit'
+                  ? '버스·지하철 + 걷기 편한 길'
+                  : '걷기 편한 길을 골라요'}
+            </S.RouteSubHeading>
+          </S.HeaderBlock>
+
+          <S.TabGrid role="tablist" aria-label="이동 수단 선택">
+            <S.TabButton
+              type="button"
+              role="tab"
+              aria-selected={transportMode === 'transit'}
+              $active={transportMode === 'transit'}
+              onClick={() => handleModeChange('transit')}
+            >
+              대중교통
+            </S.TabButton>
+            <S.TabButton
+              type="button"
+              role="tab"
+              aria-selected={transportMode === 'walk'}
+              $active={transportMode === 'walk'}
+              onClick={() => handleModeChange('walk')}
+            >
+              걸어서
+            </S.TabButton>
+          </S.TabGrid>
+
+          <S.RouteList>
+            {routes.map((route) => {
+              const selected = route.id === selectedRouteId;
+              const prefix = isSingleRoute ? '추천 · ' : selected ? '선택됨 · ' : '';
+              return (
+                <S.RouteCard
+                  key={route.id}
+                  type="button"
+                  $selected={selected}
+                  aria-pressed={selected}
+                  onClick={() => selectRoute(route.id)}
+                >
+                  <S.RouteTag $selected={selected}>
+                    {prefix}
+                    {route.title}
+                  </S.RouteTag>
+                  <S.RouteMetric>{route.summary}</S.RouteMetric>
+                  <S.RouteDescription>{route.description}</S.RouteDescription>
+                </S.RouteCard>
+              );
+            })}
+          </S.RouteList>
+
+          <S.BottomActions>
+            <Button variant="primary" fullWidth onClick={handleStartNavigation}>
+              이 길로 안내 시작
+            </Button>
+          </S.BottomActions>
+        </>
+      )}
+    </S.Container>
+  );
+}
+
+export default RouteSelect;

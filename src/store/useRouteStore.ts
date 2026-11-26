@@ -1,0 +1,62 @@
+import { create } from 'zustand';
+import type { Place } from '../types/place';
+import type { RouteOption, TransportMode } from '../types/route';
+
+export const DEFAULT_CURRENT_ORIGIN: Place = {
+  id: 'current-location',
+  name: '현재 위치',
+  address: '현재 내 위치 기준',
+  lat: 37.565715,
+  lng: 126.977088,
+  isCurrentLocation: true,
+};
+
+interface RouteState {
+  origin: Place;
+  destination: Place | null;
+  transportMode: TransportMode;
+  routes: RouteOption[];
+  selectedRouteId: string | null;
+  setOrigin: (origin: Place) => void;
+  resetOriginToCurrent: (coords?: { lat: number; lng: number }) => void;
+  setDestination: (destination: Place | null) => void;
+  setTransportMode: (mode: TransportMode) => void;
+  setRoutes: (routes: RouteOption[]) => void;
+  selectRoute: (routeId: string | null) => void;
+  getSelectedRoute: () => RouteOption | null;
+  resetRouteSession: () => void;
+}
+
+export const useRouteStore = create<RouteState>((set, get) => ({
+  origin: DEFAULT_CURRENT_ORIGIN,
+  destination: null,
+  transportMode: 'walk',
+  routes: [],
+  selectedRouteId: null,
+  setOrigin: (origin) => set({ origin }),
+  resetOriginToCurrent: (coords) =>
+    set({
+      origin: {
+        ...DEFAULT_CURRENT_ORIGIN,
+        lat: coords?.lat ?? DEFAULT_CURRENT_ORIGIN.lat,
+        lng: coords?.lng ?? DEFAULT_CURRENT_ORIGIN.lng,
+      },
+    }),
+  setDestination: (destination) => set({ destination }),
+  setTransportMode: (transportMode) => set({ transportMode }),
+  setRoutes: (routes) =>
+    set({
+      routes,
+      selectedRouteId: routes[0]?.id ?? null,
+    }),
+  selectRoute: (selectedRouteId) => set({ selectedRouteId }),
+  getSelectedRoute: () => {
+    const { routes, selectedRouteId } = get();
+    return routes.find((route) => route.id === selectedRouteId) ?? routes[0] ?? null;
+  },
+  resetRouteSession: () =>
+    set({
+      routes: [],
+      selectedRouteId: null,
+    }),
+}));
