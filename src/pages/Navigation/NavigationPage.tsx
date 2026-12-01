@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../components/common/Button';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -6,17 +6,22 @@ import { useSound } from '../../hooks/useSound';
 import { useTTS } from '../../hooks/useTTS';
 import { useNavigationStore } from '../../store/useNavigationStore';
 import { useRouteStore } from '../../store/useRouteStore';
+import { haversineMeters } from '../../utils/location';
 import Arrived from './Arrived';
 import * as S from './NavigationPage.styles';
 import StopGuide from './StopGuide';
 import Transit from './Transit';
 import Walk from './Walk';
 
+const SHELTER_ALERT_RADIUS_METERS = 50;
+
 function NavigationPage() {
   const navigate = useNavigate();
 
+  const origin = useRouteStore((state) => state.origin);
   const destination = useRouteStore((state) => state.destination);
   const selectedRoute = useRouteStore((state) => state.getSelectedRoute());
+  const resetOriginToCurrent = useRouteStore((state) => state.resetOriginToCurrent);
 
   const status = useNavigationStore((state) => state.status);
   const currentStepIndex = useNavigationStore((state) => state.currentStepIndex);
@@ -28,12 +33,81 @@ function NavigationPage() {
   const setShowStopModal = useNavigationStore((state) => state.setShowStopModal);
   const resetNavigation = useNavigationStore((state) => state.resetNavigation);
 
+  const [ignoreGpsLoss, setIgnoreGpsLoss] = useState(false);
+  const [simulatedGpsLost, setSimulatedGpsLost] = useState(false);
+
   const { voiceEnabled, speak, stop: stopTTS, toggleVoice } = useTTS();
   const { notifyAlert } = useSound();
-  const { requestCurrentPosition } = useGeolocation({ watch: false });
 
   const steps = selectedRoute?.steps ?? [];
   const currentStep = steps[currentStepIndex] ?? null;
+
+  const shouldWatchGps = Boolean(
+    destination &&
+      selectedRoute &&
+      currentStep &&
+      !ignoreGpsLoss &&
+      status !== 'arrived' &&
+      status !== 'idle',
+  );
+
+  const {
+    position: geoPosition,
+    status: geoStatus,
+    error: geoError,
+    requestCurrentPosition,
+    startTracking,
+  } = useGeolocation({ watch: shouldWatchGps });
+
+  // 실시간 GPS 수신 상태를 이동 안내 상태 및 쉼터 50m 알림에 반영
+  useEffect(() => {
+    if (!shouldWatchGps) return;
+
+    if (geoStatus === 'lost' || geoStatus === 'error') {
+      if (status === 'guiding') {
+        setStatus('gps-lost');
+      }
+      return;
+    }
+
+    if (geoStatus === 'active' && geoPosition) {
+      if (origin.isCurrentLocation) {
+        resetOriginToCurrent({
+          lat: geoPosition.lat,
+          lng: geoPosition.lng,
+          address: origin.address,
+        });
+      }
+
+      if (status === 'gps-lost' && !simulatedGpsLost) {
+        setStatus('guiding');
+      }
+
+      const nearbyShelter = selectedRoute?.shelters.find(
+        (shelter) =>
+          !notifiedShelterIds.includes(shelter.id) &&
+          haversineMeters(geoPosition, shelter) <= SHELTER_ALERT_RADIUS_METERS,
+      );
+      if (nearbyShelter) {
+        markShelterNotified(nearbyShelter.id);
+        notifyAlert();
+      }
+    }
+  }, [
+    geoPosition,
+    geoStatus,
+    markShelterNotified,
+    notifiedShelterIds,
+    notifyAlert,
+    origin.address,
+    origin.isCurrentLocation,
+    resetOriginToCurrent,
+    selectedRoute?.shelters,
+    setStatus,
+    shouldWatchGps,
+    simulatedGpsLost,
+    status,
+  ]);
 
   useEffect(() => {
     if (status === 'arrived' && destination) {
@@ -88,8 +162,24 @@ function NavigationPage() {
   };
 
   const handleRecoverGps = async () => {
-    await requestCurrentPosition();
+    setIgnoreGpsLoss(false);
+    const pos = await requestCurrentPosition();
+    if (!pos) return;
+
+    setSimulatedGpsLost(false);
+    startTracking();
     setStatus('guiding');
+  };
+
+  const handleContinueWithoutGps = () => {
+    setSimulatedGpsLost(false);
+    setIgnoreGpsLoss(true);
+    setStatus('guiding');
+  };
+
+  const handleSimulateGpsLost = () => {
+    setSimulatedGpsLost(true);
+    setStatus('gps-lost');
   };
 
   if (status === 'arrived') {
@@ -127,17 +217,29 @@ function NavigationPage() {
             <S.SubText>다음 길 안내를 잠시 멈췄어요</S.SubText>
           </S.InstructionBanner>
 
-          <S.GpsLostPlaceholder>현재 위치를 다시 확인하고 있어요</S.GpsLostPlaceholder>
+          <S.GpsLostPlaceholder>
+            {geoStatus === 'locating'
+              ? '현재 위치를 다시 확인하고 있어요'
+              : '위치 권한과 GPS 상태를 확인해 주세요'}
+          </S.GpsLostPlaceholder>
 
           <S.InfoCard>
             <S.CardLabel>위치 확인 필요</S.CardLabel>
             <S.CardTitle>위치 확인 후 다시 안내해요</S.CardTitle>
-            <S.CardSubText>선택한 경로는 유지해요</S.CardSubText>
+            <S.CardSubText>{geoError?.message || '선택한 경로는 유지해요'}</S.CardSubText>
           </S.InfoCard>
 
           <S.BottomActions>
-            <Button variant="primary" fullWidth onClick={() => void handleRecoverGps()}>
-              위치 다시 확인
+            <Button
+              variant="primary"
+              fullWidth
+              disabled={geoStatus === 'locating'}
+              onClick={() => void handleRecoverGps()}
+            >
+              {geoStatus === 'locating' ? '위치 확인 중...' : '위치 다시 확인'}
+            </Button>
+            <Button variant="secondary" fullWidth onClick={handleContinueWithoutGps}>
+              위치 없이 계속 안내
             </Button>
           </S.BottomActions>
         </>
@@ -148,14 +250,14 @@ function NavigationPage() {
           isFinalStep={isFinalStep}
           onReroute={handleReroute}
           onAdvanceStep={() => nextStep(steps.length)}
-          onSimulateGpsLost={() => setStatus('gps-lost')}
+          onSimulateGpsLost={handleSimulateGpsLost}
         />
       ) : (
         <Transit
           step={currentStep}
           destination={destination}
           onNextStep={() => nextStep(steps.length)}
-          onSimulateGpsLost={() => setStatus('gps-lost')}
+          onSimulateGpsLost={handleSimulateGpsLost}
         />
       )}
 

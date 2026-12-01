@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type { Place } from '../types/place';
 import type { RouteOption, TransportMode } from '../types/route';
 
+export type OriginLocationStatus = 'idle' | 'locating' | 'resolved' | 'unavailable';
+
 export const DEFAULT_CURRENT_ORIGIN: Place = {
   id: 'current-location',
   name: '현재 위치',
@@ -13,12 +15,15 @@ export const DEFAULT_CURRENT_ORIGIN: Place = {
 
 interface RouteState {
   origin: Place;
+  locationStatus: OriginLocationStatus;
+  locationError: string | null;
   destination: Place | null;
   transportMode: TransportMode;
   routes: RouteOption[];
   selectedRouteId: string | null;
   setOrigin: (origin: Place) => void;
-  resetOriginToCurrent: (coords?: { lat: number; lng: number }) => void;
+  resetOriginToCurrent: (coords?: { lat: number; lng: number; address?: string }) => void;
+  setLocationStatus: (status: OriginLocationStatus, error?: string | null) => void;
   setDestination: (destination: Place | null) => void;
   setTransportMode: (mode: TransportMode) => void;
   setRoutes: (routes: RouteOption[]) => void;
@@ -29,19 +34,31 @@ interface RouteState {
 
 export const useRouteStore = create<RouteState>((set, get) => ({
   origin: DEFAULT_CURRENT_ORIGIN,
+  locationStatus: 'idle',
+  locationError: null,
   destination: null,
   transportMode: 'walk',
   routes: [],
   selectedRouteId: null,
-  setOrigin: (origin) => set({ origin }),
+  setOrigin: (origin) =>
+    set({
+      origin,
+      locationStatus: origin.isCurrentLocation ? 'resolved' : 'idle',
+      locationError: null,
+    }),
   resetOriginToCurrent: (coords) =>
     set({
       origin: {
         ...DEFAULT_CURRENT_ORIGIN,
+        address: coords?.address ?? DEFAULT_CURRENT_ORIGIN.address,
         lat: coords?.lat ?? DEFAULT_CURRENT_ORIGIN.lat,
         lng: coords?.lng ?? DEFAULT_CURRENT_ORIGIN.lng,
       },
+      locationStatus: coords ? 'resolved' : 'idle',
+      locationError: null,
     }),
+  setLocationStatus: (locationStatus, locationError = null) =>
+    set({ locationStatus, locationError }),
   setDestination: (destination) => set({ destination }),
   setTransportMode: (transportMode) => set({ transportMode }),
   setRoutes: (routes) =>

@@ -18,6 +18,17 @@ export function isGeolocationSupported(): boolean {
   return typeof navigator !== 'undefined' && 'geolocation' in navigator;
 }
 
+export function isSecureLocationContext(): boolean {
+  return typeof window === 'undefined' ? true : Boolean(window.isSecureContext);
+}
+
+/**
+ * DB 위도·경도 제약조건 DECIMAL(10, 7)에 맞춰 소수점 7자리로 정규화합니다.
+ */
+export function roundCoordinate(value: number): number {
+  return Number(value.toFixed(7));
+}
+
 export function haversineMeters(a: Coordinates, b: Coordinates): number {
   const R = 6371000;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -50,6 +61,14 @@ export function mapGeolocationError(err: GeolocationPositionError): GeoErrorInfo
 
 export function getCurrentGeoPosition(options?: PositionOptions): Promise<GeoPosition> {
   return new Promise((resolve, reject) => {
+    if (!isSecureLocationContext()) {
+      reject({
+        code: 'UNSUPPORTED',
+        message: 'HTTPS 또는 localhost 환경에서만 현재 위치를 확인할 수 있어요.',
+      } satisfies GeoErrorInfo);
+      return;
+    }
+
     if (!isGeolocationSupported()) {
       reject({
         code: 'UNSUPPORTED',
@@ -61,8 +80,8 @@ export function getCurrentGeoPosition(options?: PositionOptions): Promise<GeoPos
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         resolve({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
+          lat: roundCoordinate(pos.coords.latitude),
+          lng: roundCoordinate(pos.coords.longitude),
           accuracy: pos.coords.accuracy,
           timestamp: pos.timestamp,
         });
@@ -83,6 +102,14 @@ export function watchGeoPosition(
   onError: (error: GeoErrorInfo) => void,
   options?: PositionOptions,
 ): number | null {
+  if (!isSecureLocationContext()) {
+    onError({
+      code: 'UNSUPPORTED',
+      message: 'HTTPS 또는 localhost 환경에서만 실시간 위치를 추적할 수 있어요.',
+    });
+    return null;
+  }
+
   if (!isGeolocationSupported()) {
     onError({
       code: 'UNSUPPORTED',
@@ -94,8 +121,8 @@ export function watchGeoPosition(
   return navigator.geolocation.watchPosition(
     (pos) => {
       onSuccess({
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
+        lat: roundCoordinate(pos.coords.latitude),
+        lng: roundCoordinate(pos.coords.longitude),
         accuracy: pos.coords.accuracy,
         timestamp: pos.timestamp,
       });

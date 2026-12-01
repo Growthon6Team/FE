@@ -38,12 +38,7 @@ function StartPage({
   return (
     <S.Container onClick={handleGoMain} onKeyDown={handleKeyDown} role="button" tabIndex={0}>
       <S.LogoBox $width={logoWidth} $height={logoHeight}>
-        {/* 추후 로고 교체 시 아래 텍스트를 지우고 <img src={logo} alt="로고" /> 형태로 삽입 */}
-        <S.LogoPlaceholderText>
-          로고
-          <br />
-          {logoWidth} * {logoHeight}
-        </S.LogoPlaceholderText>
+        <img src={`${import.meta.env.BASE_URL}Glowthon6logo.png`} alt="쉼표길 로고" />
       </S.LogoBox>
 
       <S.Slogan>

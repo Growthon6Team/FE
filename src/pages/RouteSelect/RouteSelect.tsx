@@ -4,7 +4,7 @@ import { fetchRoutes } from '../../api/routeApi';
 import Button from '../../components/common/Button';
 import { useNavigationStore } from '../../store/useNavigationStore';
 import { useRouteStore } from '../../store/useRouteStore';
-import type { ApiError } from '../../types/api';
+import { isApiError, isCanceledError } from '../../types/api';
 import type { TransportMode } from '../../types/route';
 import * as S from './RouteSelect.styles';
 
@@ -35,6 +35,7 @@ function RouteSelect() {
   const startGuidance = useNavigationStore((state) => state.startGuidance);
 
   const [fetchStatus, setFetchStatus] = useState<RouteFetchStatus>('loading');
+  const [emptyMessage, setEmptyMessage] = useState<string>('목적지를 바꿔서 다시 검색해 주세요.');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const abortRef = useRef<AbortController | null>(null);
 
@@ -47,6 +48,7 @@ function RouteSelect() {
       abortRef.current = controller;
 
       setFetchStatus('loading');
+      setEmptyMessage('목적지를 바꿔서 다시 검색해 주세요.');
       setErrorMessage('');
 
       try {
@@ -67,9 +69,22 @@ function RouteSelect() {
         setRoutes(list);
         setFetchStatus('success');
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        const apiErr = err as Partial<ApiError>;
-        setErrorMessage(apiErr.message || '인터넷 연결을 확인해 주세요.');
+        if (isCanceledError(err)) return;
+
+        if (isApiError(err)) {
+          if (err.code === 'ROUTE_NOT_FOUND' || err.code === 'INVALID_REQUEST') {
+            setRoutes([]);
+            setEmptyMessage(err.message);
+            setFetchStatus('empty');
+            return;
+          }
+
+          setErrorMessage(err.message);
+          setFetchStatus('error');
+          return;
+        }
+
+        setErrorMessage('인터넷 연결을 확인해 주세요.');
         setFetchStatus('error');
       }
     },
@@ -159,7 +174,7 @@ function RouteSelect() {
         <>
           <S.CenterErrorPanel role="alert">
             <S.StatusTitle>경로를 찾지 못했어요</S.StatusTitle>
-            <S.StatusDesc>목적지를 바꿔서 다시 검색해 주세요.</S.StatusDesc>
+            <S.StatusDesc>{emptyMessage}</S.StatusDesc>
           </S.CenterErrorPanel>
           <S.BottomActions>
             <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>

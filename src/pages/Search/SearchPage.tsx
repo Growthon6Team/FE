@@ -5,6 +5,7 @@ import Button from '../../components/common/Button';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useRecentStore } from '../../store/useRecentStore';
 import { useRouteStore } from '../../store/useRouteStore';
+import { isApiError, isCanceledError } from '../../types/api';
 import type { Place, SearchTargetType } from '../../types/place';
 import Destination from './Destination';
 import ErrorView from './ErrorView';
@@ -12,16 +13,30 @@ import Origin from './Origin';
 import Result from './Result';
 import * as S from './SearchPage.styles';
 
-type SearchStage = 'input' | 'loading' | 'result' | 'location-error' | 'empty-error';
+type SearchStage =
+  | 'input'
+  | 'loading'
+  | 'result'
+  | 'location-error'
+  | 'empty-error'
+  | 'request-error';
 
 interface SearchLocationState {
   initialQuery?: string;
+  initialResults?: Place[];
   autoSearch?: boolean;
 }
 
 interface SearchContentProps {
   targetType: SearchTargetType;
   navState: SearchLocationState | null;
+}
+
+function resolveInitialStage(navState: SearchLocationState | null): SearchStage {
+  if (!navState || !Array.isArray(navState.initialResults)) {
+    return 'input';
+  }
+  return navState.initialResults.length > 0 ? 'result' : 'empty-error';
 }
 
 function SearchContent({ targetType, navState }: SearchContentProps) {
@@ -35,50 +50,77 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
 
   const { status: geoStatus, error: geoError, requestCurrentPosition } = useGeolocation();
 
+  const initialResults = navState?.initialResults ?? [];
   const [query, setQuery] = useState(navState?.initialQuery ?? '');
-  const [stage, setStage] = useState<SearchStage>('input');
-  const [results, setResults] = useState<Place[]>([]);
-  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [stage, setStage] = useState<SearchStage>(() => resolveInitialStage(navState));
+  const [results, setResults] = useState<Place[]>(initialResults);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(
+    initialResults[0]?.id ?? null,
+  );
+  const [searchErrorMessage, setSearchErrorMessage] = useState<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
 
-  const runSearch = useCallback(async (searchText: string) => {
-    const trimmed = searchText.trim();
-    if (!trimmed) return;
+  const runSearch = useCallback(
+    async (searchText: string) => {
+      const trimmed = searchText.trim();
+      if (!trimmed) return;
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-    setStage('loading');
-    try {
-      const found = await searchPlaces(trimmed, controller.signal);
-      if (controller.signal.aborted) return;
+      setStage('loading');
+      setSearchErrorMessage(undefined);
 
-      if (found.length === 0) {
+      try {
+        const found = await searchPlaces(trimmed, {
+          lat: origin.lat,
+          lng: origin.lng,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        if (found.length === 0) {
+          setResults([]);
+          setSelectedPlaceId(null);
+          setStage('empty-error');
+          return;
+        }
+
+        setResults(found);
+        setSelectedPlaceId(found[0].id);
+        setStage('result');
+      } catch (err) {
+        if (isCanceledError(err)) return;
+
         setResults([]);
         setSelectedPlaceId(null);
-        setStage('empty-error');
-        return;
-      }
 
-      setResults(found);
-      setSelectedPlaceId(found[0].id);
-      setStage('result');
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setResults([]);
-      setSelectedPlaceId(null);
-      setStage('empty-error');
-    }
-  }, []);
+        if (isApiError(err)) {
+          if (err.code === 'INVALID_REQUEST' || err.code === 'BAD_REQUEST') {
+            setSearchErrorMessage(err.message);
+            setStage('empty-error');
+            return;
+          }
+          setSearchErrorMessage(err.message);
+          setStage('request-error');
+          return;
+        }
+
+        setSearchErrorMessage('인터넷 연결을 확인해 주세요.');
+        setStage('request-error');
+      }
+    },
+    [origin.lat, origin.lng],
+  );
 
   useEffect(() => {
-    if (!navState?.autoSearch || !navState.initialQuery) return;
+    if (!navState?.autoSearch || !navState.initialQuery || navState.initialResults) return;
     const id = window.setTimeout(() => {
       void runSearch(navState.initialQuery!);
     }, 0);
     return () => window.clearTimeout(id);
-  }, [navState?.autoSearch, navState?.initialQuery, runSearch]);
+  }, [navState?.autoSearch, navState?.initialQuery, navState?.initialResults, runSearch]);
 
   useEffect(() => {
     return () => {
@@ -102,6 +144,7 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
       setStage('location-error');
       return;
     }
+
     resetOriginToCurrent({ lat: pos.lat, lng: pos.lng });
     navigate(-1);
   };
@@ -126,7 +169,12 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
       handleCancelSearch();
       return;
     }
-    if (stage === 'result' || stage === 'empty-error' || stage === 'location-error') {
+    if (
+      stage === 'result' ||
+      stage === 'empty-error' ||
+      stage === 'request-error' ||
+      stage === 'location-error'
+    ) {
       setStage('input');
       return;
     }
@@ -209,6 +257,7 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
 
       {stage === 'location-error' && (
         <ErrorView
+          kind="location"
           targetType="origin"
           originName={origin.name}
           query={query}
@@ -220,11 +269,26 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
 
       {stage === 'empty-error' && (
         <ErrorView
-          targetType="destination"
+          kind="empty"
+          targetType={targetType}
           originName={origin.name}
           query={query}
+          errorMessage={searchErrorMessage}
           onChangeOrigin={() => navigate('/search/origin')}
           onGoToCamera={() => navigate('/camera')}
+          onEditInput={() => setStage('input')}
+        />
+      )}
+
+      {stage === 'request-error' && (
+        <ErrorView
+          kind="request"
+          targetType={targetType}
+          originName={origin.name}
+          query={query}
+          errorMessage={searchErrorMessage}
+          onChangeOrigin={() => navigate('/search/origin')}
+          onRetrySearch={() => void runSearch(query)}
           onEditInput={() => setStage('input')}
         />
       )}

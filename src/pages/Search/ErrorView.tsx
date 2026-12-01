@@ -2,28 +2,36 @@ import Button from '../../components/common/Button';
 import type { SearchTargetType } from '../../types/place';
 import * as S from './SearchPage.styles';
 
+export type SearchErrorKind = 'location' | 'empty' | 'request';
+
 interface ErrorViewProps {
+  kind?: SearchErrorKind;
   targetType: SearchTargetType;
   originName: string;
   query: string;
   errorMessage?: string;
   onChangeOrigin?: () => void;
   onRetryLocation?: () => void;
+  onRetrySearch?: () => void;
   onGoToCamera?: () => void;
   onEditInput: () => void;
 }
 
 function ErrorView({
+  kind,
   targetType,
   originName,
   query,
   errorMessage,
   onChangeOrigin,
   onRetryLocation,
+  onRetrySearch,
   onGoToCamera,
   onEditInput,
 }: ErrorViewProps) {
-  if (targetType === 'origin') {
+  const resolvedKind: SearchErrorKind = kind ?? (targetType === 'origin' ? 'location' : 'empty');
+
+  if (resolvedKind === 'location') {
     return (
       <>
         <S.SummaryRow aria-label="현재 위치 상태">
@@ -64,20 +72,69 @@ function ErrorView({
     );
   }
 
+  const isOrigin = targetType === 'origin';
+  const fieldLabel = isOrigin ? '출발지' : '목적지';
+  const editButtonLabel = isOrigin ? '출발지 수정' : '목적지 수정';
+
+  if (resolvedKind === 'request') {
+    return (
+      <>
+        {!isOrigin && (
+          <S.SummaryRow aria-label="출발지 정보">
+            <S.SummaryInfo>
+              <S.SmallLabel>출발지</S.SmallLabel>
+              <S.SummaryValue>{originName}</S.SummaryValue>
+            </S.SummaryInfo>
+            <Button variant="secondary" size="sm" onClick={onChangeOrigin}>
+              변경
+            </Button>
+          </S.SummaryRow>
+        )}
+
+        <S.FieldBlock>
+          <S.SmallLabel>{fieldLabel}</S.SmallLabel>
+          <S.StaticQueryBox>
+            <S.QueryText>{query}</S.QueryText>
+          </S.StaticQueryBox>
+        </S.FieldBlock>
+
+        <S.PromptHeading>장소를 찾지 못했어요</S.PromptHeading>
+
+        <S.InfoBox role="alert">
+          <S.InfoTitle>잠시 후 다시 시도해 주세요</S.InfoTitle>
+          <S.InfoDesc>{errorMessage || '인터넷 연결을 확인해 주세요.'}</S.InfoDesc>
+        </S.InfoBox>
+
+        <S.BottomActions>
+          {onRetrySearch && (
+            <Button variant="primary" fullWidth onClick={onRetrySearch}>
+              다시 시도
+            </Button>
+          )}
+          <Button variant="secondary" fullWidth onClick={onEditInput}>
+            {editButtonLabel}
+          </Button>
+        </S.BottomActions>
+      </>
+    );
+  }
+
   return (
     <>
-      <S.SummaryRow aria-label="출발지 정보">
-        <S.SummaryInfo>
-          <S.SmallLabel>출발지</S.SmallLabel>
-          <S.SummaryValue>{originName}</S.SummaryValue>
-        </S.SummaryInfo>
-        <Button variant="secondary" size="sm" onClick={onChangeOrigin}>
-          변경
-        </Button>
-      </S.SummaryRow>
+      {!isOrigin && (
+        <S.SummaryRow aria-label="출발지 정보">
+          <S.SummaryInfo>
+            <S.SmallLabel>출발지</S.SmallLabel>
+            <S.SummaryValue>{originName}</S.SummaryValue>
+          </S.SummaryInfo>
+          <Button variant="secondary" size="sm" onClick={onChangeOrigin}>
+            변경
+          </Button>
+        </S.SummaryRow>
+      )}
 
       <S.FieldBlock>
-        <S.SmallLabel>목적지</S.SmallLabel>
+        <S.SmallLabel>{fieldLabel}</S.SmallLabel>
         <S.StaticQueryBox>
           <S.QueryText>{query}</S.QueryText>
         </S.StaticQueryBox>
@@ -88,18 +145,26 @@ function ErrorView({
       <S.InfoBox>
         <S.InfoTitle>다시 입력해 주세요</S.InfoTitle>
         <S.InfoDesc>
-          이름이나 주소를 확인해 주세요.
-          <br />
-          입력한 글자를 고칠 수 있어요.
+          {errorMessage ? (
+            errorMessage
+          ) : (
+            <>
+              이름이나 주소를 확인해 주세요.
+              <br />
+              입력한 글자를 고칠 수 있어요.
+            </>
+          )}
         </S.InfoDesc>
       </S.InfoBox>
 
       <S.BottomActions>
-        <Button variant="secondary" fullWidth onClick={onGoToCamera}>
-          사진으로 입력
-        </Button>
+        {!isOrigin && onGoToCamera && (
+          <Button variant="secondary" fullWidth onClick={onGoToCamera}>
+            사진으로 입력
+          </Button>
+        )}
         <Button variant="primary" fullWidth onClick={onEditInput}>
-          목적지 수정
+          {editButtonLabel}
         </Button>
       </S.BottomActions>
     </>

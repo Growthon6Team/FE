@@ -55,6 +55,21 @@ export const OriginValue = styled.strong`
   word-break: keep-all;
 `;
 
+export const OriginSubText = styled.span`
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: #555555;
+  word-break: keep-all;
+`;
+
+export const OriginActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+`;
+
 export const ChangeButton = styled.button`
   flex-shrink: 0;
   padding: 8px 18px;

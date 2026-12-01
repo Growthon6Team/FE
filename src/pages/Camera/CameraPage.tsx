@@ -1,19 +1,45 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { recognizeTextFromImage } from '../../api/pictureApi';
+import { recognizeTextFromImage, type OcrImageInput } from '../../api/pictureApi';
 import Button from '../../components/common/Button';
 import { useCamera } from '../../hooks/useCamera';
-import { readImageFileAsDataUrl } from '../../utils/camera';
+import { useRouteStore } from '../../store/useRouteStore';
+import { isApiError, isCanceledError, type ApiErrorCode } from '../../types/api';
 import CameraOff from './CameraOff';
 import * as S from './CameraPage.styles';
 import PicResult from './PicResult';
 
 type CameraViewStage = 'capturing' | 'recognizing' | 'failed';
 
+function resolveOcrErrorMessage(code: ApiErrorCode, fallbackMessage: string): string {
+  switch (code) {
+    case 'OCR_TEXT_NOT_FOUND':
+      return '종이가 잘 보이게 다시 찍어 주세요.';
+    case 'INVALID_IMAGE_FILE':
+    case 'INVALID_REQUEST':
+      return fallbackMessage || 'JPG 또는 PNG(10MB 이하) 사진으로 다시 시도해 주세요.';
+    case 'EXTERNAL_API_ERROR':
+    case 'NETWORK_ERROR':
+    case 'TIMEOUT':
+    case 'INTERNAL_SERVER_ERROR':
+      return fallbackMessage;
+    default:
+      return fallbackMessage || '종이가 잘 보이게 다시 찍어 주세요.';
+  }
+}
+
 function CameraPage() {
   const navigate = useNavigate();
-  const { videoRef, status: cameraStatus, error: cameraError, startCamera, stopCamera, captureFrame } =
-    useCamera('environment');
+  const origin = useRouteStore((state) => state.origin);
+  const {
+    videoRef,
+    status: cameraStatus,
+    error: cameraError,
+    startCamera,
+    stopCamera,
+    captureFrame,
+    captureBlob,
+  } = useCamera('environment');
 
   const [stage, setStage] = useState<CameraViewStage>('capturing');
   const [ocrError, setOcrError] = useState<string | undefined>(undefined);
@@ -33,7 +59,7 @@ function CameraPage() {
   }, [startCamera, stopCamera]);
 
   const runOcr = useCallback(
-    async (imageDataUrl: string, mockText?: string) => {
+    async (imageInput: OcrImageInput, mockText?: string) => {
       ocrAbortRef.current?.abort();
       const controller = new AbortController();
       ocrAbortRef.current = controller;
@@ -42,7 +68,9 @@ function CameraPage() {
       setOcrError(undefined);
 
       try {
-        const result = await recognizeTextFromImage(imageDataUrl, {
+        const result = await recognizeTextFromImage(imageInput, {
+          lat: origin.lat,
+          lng: origin.lng,
           signal: controller.signal,
           mockText,
         });
@@ -52,31 +80,31 @@ function CameraPage() {
         navigate('/search/destination', {
           replace: true,
           state: {
-            initialQuery: result.recognizedText,
-            autoSearch: true,
+            initialQuery: result.rawText,
+            initialResults: result.candidates,
           },
         });
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        const message =
-          typeof err === 'object' && err !== null && 'message' in err
-            ? String((err as { message: unknown }).message)
-            : '종이가 잘 보이게 다시 찍어 주세요.';
+        if (isCanceledError(err)) return;
+        const message = isApiError(err)
+          ? resolveOcrErrorMessage(err.code, err.message)
+          : '종이가 잘 보이게 다시 찍어 주세요.';
         setOcrError(message);
         setStage('failed');
       }
     },
-    [navigate, stopCamera],
+    [navigate, origin.lat, origin.lng, stopCamera],
   );
 
-  const handleCaptureClick = () => {
-    const frame = captureFrame();
-    if (!frame) {
+  const handleCaptureClick = async () => {
+    const blob = await captureBlob();
+    const fallbackFrame = blob ?? captureFrame();
+    if (!fallbackFrame) {
       setOcrError('카메라 화면이 준비되지 않았어요. 잠시 후 다시 찍어 주세요.');
       setStage('failed');
       return;
     }
-    void runOcr(frame);
+    await runOcr(fallbackFrame);
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -84,17 +112,11 @@ function CameraPage() {
     event.target.value = '';
     if (!file) return;
 
-    try {
-      const dataUrl = await readImageFileAsDataUrl(file);
-      await runOcr(dataUrl);
-    } catch {
-      setOcrError('사진 파일을 읽지 못했어요. 다시 시도해 주세요.');
-      setStage('failed');
-    }
+    await runOcr(file);
   };
 
   const handleSampleCapture = () => {
-    void runOcr('data:image/png;base64,sample', '서울시청');
+    void runOcr('data:image/png;base64,iVBORw0KGgo=', '서울시청');
   };
 
   const handleBackToCamera = () => {
@@ -135,7 +157,7 @@ function CameraPage() {
       <S.HiddenFileInput
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png"
         capture="environment"
         onChange={(e) => void handleFileChange(e)}
       />
@@ -189,7 +211,7 @@ function CameraPage() {
             <Button
               variant="primary"
               fullWidth
-              onClick={handleCaptureClick}
+              onClick={() => void handleCaptureClick()}
               disabled={cameraStatus !== 'active'}
             >
               사진 찍기

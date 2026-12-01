@@ -112,6 +112,32 @@ export function captureVideoFrame(video: HTMLVideoElement, quality = 0.85): stri
   return canvas.toDataURL('image/jpeg', quality);
 }
 
+export function captureVideoFrameBlob(
+  video: HTMLVideoElement,
+  quality = 0.85,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) {
+      resolve(null);
+      return;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      resolve(null);
+      return;
+    }
+
+    ctx.drawImage(video, 0, 0, width, height);
+    canvas.toBlob((blob) => resolve(blob), 'image/jpeg', quality);
+  });
+}
+
 export function readImageFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

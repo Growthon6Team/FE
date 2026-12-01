@@ -4,14 +4,14 @@ import type { Place } from '../types/place';
 
 const DEFAULT_RECENT_PLACES: Place[] = [
   {
-    id: 'seoul-city-hall',
+    id: '11112222',
     name: '서울시청',
     address: '서울 중구 세종대로 110',
-    lat: 37.566535,
-    lng: 126.977969,
+    lat: 37.5662952,
+    lng: 126.9779451,
   },
   {
-    id: 'gwanak-gu-office',
+    id: '11115555',
     name: '관악구청',
     address: '서울 관악구 관악로 145',
     lat: 37.478154,

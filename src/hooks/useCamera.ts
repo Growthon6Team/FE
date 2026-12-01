@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   captureVideoFrame,
+  captureVideoFrameBlob,
   mapCameraError,
   openCameraStream,
   stopCameraStream,
@@ -62,6 +63,11 @@ export function useCamera(defaultFacingMode: CameraFacingMode = 'environment') {
     return captureVideoFrame(videoRef.current);
   }, []);
 
+  const captureBlob = useCallback(async (): Promise<Blob | null> => {
+    if (!videoRef.current) return null;
+    return captureVideoFrameBlob(videoRef.current);
+  }, []);
+
   useEffect(() => {
     return () => {
       stopCameraStream(streamRef.current);
@@ -76,5 +82,6 @@ export function useCamera(defaultFacingMode: CameraFacingMode = 'environment') {
     startCamera,
     stopCamera,
     captureFrame,
+    captureBlob,
   };
 }

@@ -14,10 +14,19 @@ export interface ClientEnvironment {
   inApp: boolean;
 }
 
+function normalizeApiBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (trimmed.endsWith('/api/v1')) return trimmed.slice(0, -7);
+  if (trimmed.endsWith('/api')) return trimmed.slice(0, -4);
+  return trimmed;
+}
+
 export function getAppEnv(): AppEnv {
-  const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '';
+  const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
+  const apiBaseUrl = normalizeApiBaseUrl(rawBaseUrl);
   const mockFlag = (import.meta.env.VITE_USE_MOCK as string | undefined)?.trim();
-  const useMockApi = mockFlag === 'false' ? false : !apiBaseUrl || mockFlag === 'true';
+  const useMockApi = mockFlag === 'false' ? false : !rawBaseUrl.trim() || mockFlag === 'true';
   const tmapAppKey = (import.meta.env.VITE_TMAP_APP_KEY as string | undefined)?.trim() ?? '';
 
   return {

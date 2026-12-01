@@ -1,4 +1,6 @@
+import { useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useGeolocation } from '../../hooks/useGeolocation';
 import { useRecentStore } from '../../store/useRecentStore';
 import { useRouteStore } from '../../store/useRouteStore';
 import type { Place } from '../../types/place';
@@ -33,12 +35,74 @@ function MainPage({
 }: MainPageProps) {
   const navigate = useNavigate();
   const storeOrigin = useRouteStore((state) => state.origin);
+  const locationStatus = useRouteStore((state) => state.locationStatus);
+  const locationError = useRouteStore((state) => state.locationError);
+  const resetOriginToCurrent = useRouteStore((state) => state.resetOriginToCurrent);
+  const setLocationStatus = useRouteStore((state) => state.setLocationStatus);
   const setDestination = useRouteStore((state) => state.setDestination);
   const recentPlaces = useRecentStore((state) => state.recentPlaces);
   const addRecentPlace = useRecentStore((state) => state.addRecentPlace);
   const clearRecentPlaces = useRecentStore((state) => state.clearRecentPlaces);
 
-  const displayedOrigin = origin ?? storeOrigin.name;
+  const { status: geoStatus, error: geoError, requestCurrentPosition } = useGeolocation();
+
+  const resolveCurrentOrigin = useCallback(async () => {
+    setLocationStatus('locating');
+    const pos = await requestCurrentPosition();
+    if (!pos) {
+      setLocationStatus('unavailable');
+      return;
+    }
+
+    resetOriginToCurrent({
+      lat: pos.lat,
+      lng: pos.lng,
+    });
+  }, [requestCurrentPosition, resetOriginToCurrent, setLocationStatus]);
+
+  useEffect(() => {
+    if (origin !== undefined) return;
+    if (!storeOrigin.isCurrentLocation || locationStatus !== 'idle') return;
+
+    const id = window.setTimeout(() => {
+      void resolveCurrentOrigin();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [locationStatus, origin, resolveCurrentOrigin, storeOrigin.isCurrentLocation]);
+
+  useEffect(() => {
+    if (geoStatus === 'error' && geoError) {
+      setLocationStatus('unavailable', geoError.message);
+    }
+  }, [geoError, geoStatus, setLocationStatus]);
+
+  const isLocating =
+    origin === undefined &&
+    storeOrigin.isCurrentLocation &&
+    (locationStatus === 'locating' || geoStatus === 'locating');
+
+  const isLocationUnavailable =
+    origin === undefined && storeOrigin.isCurrentLocation && locationStatus === 'unavailable';
+
+  const displayedOrigin =
+    origin ??
+    (isLocating
+      ? '현재 위치 확인 중...'
+      : isLocationUnavailable
+        ? '현재 위치 확인 불가'
+        : storeOrigin.name);
+
+  const originSubText =
+    origin !== undefined
+      ? undefined
+      : isLocationUnavailable
+        ? (geoError?.message ??
+          locationError ??
+          '위치 권한을 허용하거나 출발지를 직접 입력해 주세요.')
+        : storeOrigin.isCurrentLocation && locationStatus === 'resolved'
+          ? storeOrigin.address
+          : undefined;
+
   const displayedRecents = recentDestinations ?? recentPlaces;
 
   const handleChangeOrigin = () => {
@@ -100,10 +164,18 @@ function MainPage({
         <S.OriginInfo>
           <S.OriginLabel>출발지</S.OriginLabel>
           <S.OriginValue>{displayedOrigin}</S.OriginValue>
+          {originSubText && <S.OriginSubText>{originSubText}</S.OriginSubText>}
         </S.OriginInfo>
-        <S.ChangeButton type="button" onClick={handleChangeOrigin}>
-          변경
-        </S.ChangeButton>
+        <S.OriginActions>
+          {isLocationUnavailable && (
+            <S.ChangeButton type="button" onClick={() => void resolveCurrentOrigin()}>
+              재확인
+            </S.ChangeButton>
+          )}
+          <S.ChangeButton type="button" onClick={handleChangeOrigin}>
+            변경
+          </S.ChangeButton>
+        </S.OriginActions>
       </S.OriginCard>
 
       <S.Section>

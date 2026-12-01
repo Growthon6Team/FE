@@ -29,7 +29,7 @@ export const LogoBox = styled.div<LogoBoxProps>`
   justify-content: center;
   width: ${({ $width }) => formatSize($width)};
   height: ${({ $height }) => formatSize($height)};
-  background-color: #d9d9d9; /* 추후 실제 로고 삽입 시 transparent로 변경 */
+  background-color: transparent;
   flex-shrink: 0;
 
   /* 로고 이미지/SVG를 넣었을 때 박스 크기에 자동 맞춤 */
@@ -39,14 +39,6 @@ export const LogoBox = styled.div<LogoBoxProps>`
     height: 100%;
     object-fit: contain;
   }
-`;
-
-export const LogoPlaceholderText = styled.span`
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: #111111;
-  text-align: center;
 `;
 
 export const Slogan = styled.p`
