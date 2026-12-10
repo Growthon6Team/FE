@@ -25,6 +25,7 @@ dist-ssr
 
 # Local folders
 새 폴더/
+docs/
 
 # Env files
 .env
