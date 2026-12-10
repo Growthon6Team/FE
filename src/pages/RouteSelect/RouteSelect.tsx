@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransition } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchRoutes } from '../../api/routeApi';
 import Button from '../../components/common/Button';
@@ -22,6 +22,7 @@ function withDirectionParticle(name: string): string {
 
 function RouteSelect() {
   const navigate = useNavigate();
+  const [isTransitionPending, startTransition] = useTransition();
 
   const origin = useRouteStore((state) => state.origin);
   const destination = useRouteStore((state) => state.destination);
@@ -38,6 +39,8 @@ function RouteSelect() {
   const [emptyMessage, setEmptyMessage] = useState<string>('목적지를 바꿔서 다시 검색해 주세요.');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const abortRef = useRef<AbortController | null>(null);
+
+  const deferredRoutes = useDeferredValue(routes);
 
   const loadRoutes = useCallback(
     async (mode: TransportMode) => {
@@ -66,8 +69,10 @@ function RouteSelect() {
           return;
         }
 
-        setRoutes(list);
-        setFetchStatus('success');
+        startTransition(() => {
+          setRoutes(list);
+          setFetchStatus('success');
+        });
       } catch (err) {
         if (isCanceledError(err)) return;
 
@@ -88,7 +93,7 @@ function RouteSelect() {
         setFetchStatus('error');
       }
     },
-    [destination, origin, setRoutes],
+    [destination, origin, setRoutes, startTransition],
   );
 
   useEffect(() => {
@@ -105,18 +110,41 @@ function RouteSelect() {
 
   const handleModeChange = (mode: TransportMode) => {
     if (mode === transportMode) return;
-    setTransportMode(mode);
+    startTransition(() => {
+      setTransportMode(mode);
+    });
+  };
+
+  const handleGoBack = () => {
+    abortRef.current?.abort();
+    if (fetchStatus === 'error' && transportMode === 'transit') {
+      setTransportMode('walk');
+    }
+    if (window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    navigate('/main', { replace: true });
+  };
+
+  const handleGoHome = () => {
+    abortRef.current?.abort();
+    if (fetchStatus === 'error' && transportMode === 'transit') {
+      setTransportMode('walk');
+    }
+    navigate('/main', { replace: true });
   };
 
   const handleCancelLoading = () => {
-    abortRef.current?.abort();
-    navigate(-1);
+    handleGoBack();
   };
 
   const handleStartNavigation = () => {
     if (!selectedRouteId && routes.length === 0) return;
     startGuidance();
-    navigate('/navigation');
+    startTransition(() => {
+      navigate('/navigation');
+    });
   };
 
   if (!destination) {
@@ -138,18 +166,43 @@ function RouteSelect() {
           <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
             목적지 입력하기
           </Button>
+          <Button variant="secondary" fullWidth onClick={handleGoHome}>
+            홈으로 가기
+          </Button>
         </S.BottomActions>
       </S.Container>
     );
   }
 
-  const isSingleRoute = routes.length === 1;
+  const isSingleRoute = deferredRoutes.length === 1;
+  const modeTabGrid = (
+    <S.TabGrid role="tablist" aria-label="이동 수단 선택">
+      <S.TabButton
+        type="button"
+        role="tab"
+        aria-selected={transportMode === 'transit'}
+        $active={transportMode === 'transit'}
+        onClick={() => handleModeChange('transit')}
+      >
+        대중교통
+      </S.TabButton>
+      <S.TabButton
+        type="button"
+        role="tab"
+        aria-selected={transportMode === 'walk'}
+        $active={transportMode === 'walk'}
+        onClick={() => handleModeChange('walk')}
+      >
+        걸어서
+      </S.TabButton>
+    </S.TabGrid>
+  );
 
   return (
-    <S.Container>
+    <S.Container aria-busy={isTransitionPending}>
       <S.TopBar>
-        {fetchStatus === 'success' && (
-          <S.BackButton type="button" onClick={() => navigate(-1)}>
+        {fetchStatus !== 'loading' && (
+          <S.BackButton type="button" onClick={handleGoBack}>
             이전
           </S.BackButton>
         )}
@@ -172,6 +225,7 @@ function RouteSelect() {
 
       {fetchStatus === 'empty' && (
         <>
+          {modeTabGrid}
           <S.CenterErrorPanel role="alert">
             <S.StatusTitle>경로를 찾지 못했어요</S.StatusTitle>
             <S.StatusDesc>{emptyMessage}</S.StatusDesc>
@@ -180,12 +234,16 @@ function RouteSelect() {
             <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
               목적지 바꾸기
             </Button>
+            <Button variant="secondary" fullWidth onClick={handleGoHome}>
+              홈으로 가기
+            </Button>
           </S.BottomActions>
         </>
       )}
 
       {fetchStatus === 'error' && (
         <>
+          {modeTabGrid}
           <S.CenterErrorPanel role="alert">
             <S.StatusTitle>경로를 찾지 못했어요</S.StatusTitle>
             <S.StatusDesc>{errorMessage || '인터넷 연결을 확인해 주세요.'}</S.StatusDesc>
@@ -193,6 +251,9 @@ function RouteSelect() {
           <S.BottomActions>
             <Button variant="primary" fullWidth onClick={() => void loadRoutes(transportMode)}>
               다시 시도
+            </Button>
+            <Button variant="secondary" fullWidth onClick={handleGoHome}>
+              홈으로 가기
             </Button>
           </S.BottomActions>
         </>
@@ -215,29 +276,10 @@ function RouteSelect() {
             </S.RouteSubHeading>
           </S.HeaderBlock>
 
-          <S.TabGrid role="tablist" aria-label="이동 수단 선택">
-            <S.TabButton
-              type="button"
-              role="tab"
-              aria-selected={transportMode === 'transit'}
-              $active={transportMode === 'transit'}
-              onClick={() => handleModeChange('transit')}
-            >
-              대중교통
-            </S.TabButton>
-            <S.TabButton
-              type="button"
-              role="tab"
-              aria-selected={transportMode === 'walk'}
-              $active={transportMode === 'walk'}
-              onClick={() => handleModeChange('walk')}
-            >
-              걸어서
-            </S.TabButton>
-          </S.TabGrid>
+          {modeTabGrid}
 
           <S.RouteList>
-            {routes.map((route) => {
+            {deferredRoutes.map((route) => {
               const selected = route.id === selectedRouteId;
               const prefix = isSingleRoute ? '추천 · ' : selected ? '선택됨 · ' : '';
               return (

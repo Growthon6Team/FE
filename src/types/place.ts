@@ -7,8 +7,10 @@ export interface PlaceCandidateDto {
   kakaoPlaceId: string;
   placeName: string;
   address: string;
-  latitude: number;
-  longitude: number;
+  lat?: number;
+  lng?: number;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface PlaceSearchResponseDto {

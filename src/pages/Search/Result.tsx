@@ -1,3 +1,4 @@
+import { memo, useDeferredValue } from 'react';
 import Button from '../../components/common/Button';
 import type { Place, SearchTargetType } from '../../types/place';
 import * as S from './SearchPage.styles';
@@ -25,9 +26,10 @@ function Result({
   onEditQuery,
   onConfirm,
 }: ResultProps) {
-  const isSingle = results.length === 1;
+  const deferredResults = useDeferredValue(results);
+  const isSingle = deferredResults.length === 1;
   const isOrigin = targetType === 'origin';
-  const singlePlace = isSingle ? results[0] : null;
+  const singlePlace = isSingle ? deferredResults[0] : null;
 
   return (
     <>
@@ -85,7 +87,7 @@ function Result({
           </S.PromptHeading>
 
           <S.CandidateList>
-            {results.map((place) => {
+            {deferredResults.map((place) => {
               const selected = place.id === selectedPlaceId;
               return (
                 <S.CandidateCard
@@ -121,4 +123,4 @@ function Result({
   );
 }
 
-export default Result;
+export default memo(Result);

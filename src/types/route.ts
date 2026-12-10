@@ -14,9 +14,11 @@ export interface RouteGuideDto {
   turnType: number;
   distance: number;
   description: string;
+  lat?: number;
+  lng?: number;
 }
 
-export type ShelterType = 'BENCH' | 'COOLING_CENTER' | 'SHADE' | (string & {});
+export type ShelterType = 'BENCH' | 'CLIMATE_SHELTER' | 'COOLING_CENTER' | 'SHADE' | (string & {});
 
 export interface RouteShelterDto {
   id: number;
@@ -24,8 +26,11 @@ export interface RouteShelterDto {
   name: string;
   district?: string | null;
   address?: string | null;
-  latitude: number;
-  longitude: number;
+  lat?: number;
+  lng?: number;
+  latitude?: number;
+  longitude?: number;
+  openHours?: string | null;
   operatingHours?: string | null;
 }
 
@@ -105,6 +110,7 @@ export interface RouteStep {
   stopName?: string;
   remainingStops?: number;
   shelterNearby?: ShelterSpot;
+  targetCoords?: RoutePathPointDto;
 }
 
 export interface RouteOption {

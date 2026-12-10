@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import Button from '../../components/common/Button';
 import * as S from './NavigationPage.styles';
 
@@ -25,4 +26,4 @@ function StopGuide({ onContinue, onConfirmStop }: StopGuideProps) {
   );
 }
 
-export default StopGuide;
+export default memo(StopGuide);

@@ -1,5 +1,7 @@
-import { useEffect, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useTransition, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useNavigationStore } from '../../store/useNavigationStore';
+import { useRouteStore } from '../../store/useRouteStore';
 import * as S from './StartPage.styles';
 
 interface StartPageProps {
@@ -14,29 +16,53 @@ function StartPage({
   autoRedirectMs = 1500,
 }: StartPageProps) {
   const navigate = useNavigate();
+  const [, startTransition] = useTransition();
+
+  const navStatus = useNavigationStore((state) => state.status);
+  const destination = useRouteStore((state) => state.destination);
+  const routesCount = useRouteStore((state) => state.routes.length);
+
+  const hasActiveGuidance = Boolean(
+    destination &&
+      routesCount > 0 &&
+      (navStatus === 'guiding' || navStatus === 'gps-lost' || navStatus === 'resting'),
+  );
+
+  const handleGoNext = useCallback(() => {
+    startTransition(() => {
+      navigate(hasActiveGuidance ? '/navigation' : '/main', { replace: true });
+    });
+  }, [hasActiveGuidance, navigate, startTransition]);
 
   useEffect(() => {
-    if (autoRedirectMs <= 0) return;
+    if (hasActiveGuidance) {
+      // 통화·앱 전환 후 앱을 다시 열었을 때 진행 중인 길 안내로 즉시 복귀
+      void import('../Navigation/NavigationPage');
+      handleGoNext();
+      return;
+    }
+    // 스플래시 노출 시간 동안 MainPage 지연 청크를 미리 불러옴
+    void import('../Main/MainPage');
+  }, [handleGoNext, hasActiveGuidance]);
+
+  useEffect(() => {
+    if (hasActiveGuidance || autoRedirectMs <= 0) return;
     const timer = window.setTimeout(() => {
-      navigate('/main', { replace: true });
+      handleGoNext();
     }, autoRedirectMs);
 
     return () => window.clearTimeout(timer);
-  }, [autoRedirectMs, navigate]);
-
-  const handleGoMain = () => {
-    navigate('/main', { replace: true });
-  };
+  }, [autoRedirectMs, handleGoNext, hasActiveGuidance]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      handleGoMain();
+      handleGoNext();
     }
   };
 
   return (
-    <S.Container onClick={handleGoMain} onKeyDown={handleKeyDown} role="button" tabIndex={0}>
+    <S.Container onClick={handleGoNext} onKeyDown={handleKeyDown} role="button" tabIndex={0}>
       <S.LogoBox $width={logoWidth} $height={logoHeight}>
         <img src={`${import.meta.env.BASE_URL}Glowthon6logo.png`} alt="쉼표길 로고" />
       </S.LogoBox>

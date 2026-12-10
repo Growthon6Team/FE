@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import Button from '../../components/common/Button';
 import type { SearchTargetType } from '../../types/place';
 import * as S from './SearchPage.styles';
@@ -171,4 +172,4 @@ function ErrorView({
   );
 }
 
-export default ErrorView;
+export default memo(ErrorView);

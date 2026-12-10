@@ -1,12 +1,18 @@
+import { memo, useDeferredValue, useMemo } from 'react';
 import Button from '../../components/common/Button';
 import MapView from '../../components/map/MapView';
-import type { Place } from '../../types/place';
-import type { RouteStep } from '../../types/route';
+import type { Coordinates, Place } from '../../types/place';
+import type { RouteLegDto, RouteStep, ShelterSpot } from '../../types/route';
 import * as S from './NavigationPage.styles';
 
 interface WalkProps {
   step: RouteStep;
+  originCoords: Coordinates;
   destination: Place;
+  legs?: RouteLegDto[];
+  shelters?: ShelterSpot[];
+  liveShelter?: ShelterSpot | null;
+  remainingDestMeters?: number | null;
   isFinalStep: boolean;
   onReroute: () => void;
   onAdvanceStep: () => void;
@@ -15,13 +21,33 @@ interface WalkProps {
 
 function Walk({
   step,
+  originCoords,
   destination,
+  legs,
+  shelters,
+  liveShelter,
+  remainingDestMeters,
   isFinalStep,
   onReroute,
   onAdvanceStep,
   onSimulateGpsLost,
 }: WalkProps) {
-  const hasShelter = Boolean(step.shelterNearby);
+  const activeShelter = liveShelter ?? step.shelterNearby ?? null;
+  const hasShelter = Boolean(activeShelter);
+  const deferredShelter = useDeferredValue(activeShelter);
+  const destinationCoords = useMemo(
+    () => ({ lat: destination.lat, lng: destination.lng }),
+    [destination.lat, destination.lng],
+  );
+
+  const cardLabel = liveShelter ? '쉼터 50m 이내 접근 알림' : step.cardLabel;
+  const cardTitle = liveShelter
+    ? `${liveShelter.name} · ${liveShelter.distanceMeters}m`
+    : step.cardTitle;
+  const cardSubText =
+    liveShelter && typeof remainingDestMeters === 'number'
+      ? `목적지까지 약 ${Math.max(1, Math.round(remainingDestMeters / 65))}분 남았어요`
+      : step.cardSubText;
 
   return (
     <>
@@ -34,15 +60,19 @@ function Walk({
       <S.MapSlot>
         <MapView
           mode="walk"
+          originCoords={originCoords}
+          destinationCoords={destinationCoords}
           destinationName={destination.name}
-          shelter={step.shelterNearby ?? null}
+          legs={legs}
+          shelters={shelters}
+          shelter={deferredShelter}
         />
       </S.MapSlot>
 
       <S.InfoCard $highlight={hasShelter}>
-        <S.CardLabel>{step.cardLabel}</S.CardLabel>
-        <S.CardTitle>{step.cardTitle}</S.CardTitle>
-        <S.CardSubText>{step.cardSubText}</S.CardSubText>
+        <S.CardLabel>{cardLabel}</S.CardLabel>
+        <S.CardTitle>{cardTitle}</S.CardTitle>
+        <S.CardSubText>{cardSubText}</S.CardSubText>
       </S.InfoCard>
 
       <S.BottomActions>
@@ -63,4 +93,4 @@ function Walk({
   );
 }
 
-export default Walk;
+export default memo(Walk);

@@ -1,4 +1,5 @@
-import { apiClient, createApiError } from './client';
+import axios from 'axios';
+import { apiClient, createApiError, normalizeAxiosError } from './client';
 import type {
   Coordinates,
   Place,
@@ -10,6 +11,40 @@ import { haversineMeters, roundCoordinate } from '../utils/location';
 
 const MAX_QUERY_LENGTH = 100;
 const MAX_RESULTS = 10;
+
+interface TmapPoiNewAddress {
+  fullAddressRoad?: string;
+}
+
+interface TmapPoiItem {
+  id?: string;
+  pkey?: string;
+  name?: string;
+  frontLat?: string;
+  frontLon?: string;
+  noorLat?: string;
+  noorLon?: string;
+  upperAddrName?: string;
+  middleAddrName?: string;
+  lowerAddrName?: string;
+  detailAddrName?: string;
+  firstNo?: string;
+  secondNo?: string;
+  roadName?: string;
+  firstBuildNo?: string;
+  secondBuildNo?: string;
+  newAddressList?: {
+    newAddress?: TmapPoiNewAddress[];
+  };
+}
+
+interface TmapPoiSearchResponse {
+  searchPoiInfo?: {
+    pois?: {
+      poi?: TmapPoiItem[];
+    };
+  };
+}
 
 export const MOCK_PLACE_CANDIDATES: PlaceCandidateDto[] = [
   {
@@ -91,12 +126,14 @@ export interface SearchPlacesOptions {
 }
 
 export function mapPlaceCandidateDto(dto: PlaceCandidateDto): Place {
+  const lat = typeof dto.lat === 'number' ? dto.lat : (dto.latitude ?? 0);
+  const lng = typeof dto.lng === 'number' ? dto.lng : (dto.longitude ?? 0);
   return {
     id: String(dto.kakaoPlaceId),
     name: dto.placeName,
     address: dto.address,
-    lat: dto.latitude,
-    lng: dto.longitude,
+    lat,
+    lng,
   };
 }
 
@@ -127,6 +164,104 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function formatTmapPoiAddress(poi: TmapPoiItem): string {
+  const roadFull = poi.newAddressList?.newAddress?.[0]?.fullAddressRoad?.trim();
+  if (roadFull) return roadFull;
+
+  const roadParts = [
+    poi.upperAddrName,
+    poi.middleAddrName,
+    poi.roadName,
+    poi.firstBuildNo && poi.secondBuildNo && poi.secondBuildNo !== '0'
+      ? `${poi.firstBuildNo}-${poi.secondBuildNo}`
+      : poi.firstBuildNo,
+  ].filter(Boolean);
+  if (poi.roadName && roadParts.length > 0) {
+    return roadParts.join(' ').trim();
+  }
+
+  const jibunParts = [
+    poi.upperAddrName,
+    poi.middleAddrName,
+    poi.lowerAddrName,
+    poi.detailAddrName,
+    poi.firstNo && poi.secondNo && poi.secondNo !== '0'
+      ? `${poi.firstNo}-${poi.secondNo}`
+      : poi.firstNo,
+  ].filter(Boolean);
+  return jibunParts.join(' ').trim() || '주소 정보 없음';
+}
+
+async function searchPlacesWithTmap(
+  query: string,
+  tmapAppKey: string,
+  coords?: Coordinates,
+  signal?: AbortSignal,
+): Promise<Place[]> {
+  try {
+    const params: Record<string, string | number> = {
+      version: 1,
+      searchKeyword: query,
+      count: MAX_RESULTS,
+      resCoordType: 'WGS84GEO',
+      reqCoordType: 'WGS84GEO',
+      searchtypCd: 'A',
+    };
+
+    if (coords) {
+      params.centerLat = roundCoordinate(coords.lat);
+      params.centerLon = roundCoordinate(coords.lng);
+    }
+
+    const response = await axios.get<TmapPoiSearchResponse>(
+      'https://apis.openapi.sk.com/tmap/pois',
+      {
+        headers: {
+          appKey: tmapAppKey,
+          Accept: 'application/json',
+        },
+        params,
+        timeout: 10000,
+        signal,
+      },
+    );
+
+    if (response.status === 204) {
+      return [];
+    }
+
+    const pois = response.data?.searchPoiInfo?.pois?.poi;
+    if (!Array.isArray(pois) || pois.length === 0) {
+      return [];
+    }
+
+    const candidates: PlaceCandidateDto[] = [];
+    pois.forEach((poi, idx) => {
+      const lat = Number(poi.frontLat || poi.noorLat);
+      const lng = Number(poi.frontLon || poi.noorLon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) {
+        return;
+      }
+
+      candidates.push({
+        kakaoPlaceId: String(poi.id || poi.pkey || `tmap-${idx}`),
+        placeName: (poi.name || query).trim(),
+        address: formatTmapPoiAddress(poi),
+        latitude: roundCoordinate(lat),
+        longitude: roundCoordinate(lng),
+      });
+    });
+
+    return candidates.map(mapPlaceCandidateDto);
+  } catch (err) {
+    if (axios.isCancel(err)) throw err;
+    if (axios.isAxiosError(err) && err.response?.status === 204) {
+      return [];
+    }
+    throw normalizeAxiosError(err);
+  }
+}
+
 export function findMockPlaceCandidates(
   query: string,
   coords?: Partial<Coordinates>,
@@ -142,11 +277,13 @@ export function findMockPlaceCandidates(
 
   if (isValidCoordinatePair(coords?.lat, coords?.lng)) {
     const ref: Coordinates = { lat: coords!.lat!, lng: coords!.lng! };
-    matched.sort(
-      (a, b) =>
-        haversineMeters(ref, { lat: a.latitude, lng: a.longitude }) -
-        haversineMeters(ref, { lat: b.latitude, lng: b.longitude }),
-    );
+    matched.sort((a, b) => {
+      const aLat = a.lat ?? a.latitude ?? 0;
+      const aLng = a.lng ?? a.longitude ?? 0;
+      const bLat = b.lat ?? b.latitude ?? 0;
+      const bLng = b.lng ?? b.longitude ?? 0;
+      return haversineMeters(ref, { lat: aLat, lng: aLng }) - haversineMeters(ref, { lat: bLat, lng: bLng });
+    });
   }
 
   return matched.slice(0, MAX_RESULTS);
@@ -168,13 +305,18 @@ export async function searchPlaces(
   }
 
   const hasCoords = isValidCoordinatePair(lat, lng);
-  const { useMockApi } = getAppEnv();
+  const coords = hasCoords ? { lat: lat!, lng: lng! } : undefined;
+  const { apiMode, tmapAppKey } = getAppEnv();
 
-  if (!useMockApi) {
+  if (apiMode === 'direct' && tmapAppKey) {
+    return searchPlacesWithTmap(trimmed, tmapAppKey, coords, signal);
+  }
+
+  if (apiMode === 'backend') {
     const params: Record<string, string | number> = { query: trimmed };
-    if (hasCoords) {
-      params.lat = roundCoordinate(lat!);
-      params.lng = roundCoordinate(lng!);
+    if (coords) {
+      params.lat = roundCoordinate(coords.lat);
+      params.lng = roundCoordinate(coords.lng);
     }
 
     const response = await apiClient.get<PlaceSearchResponseDto>('/api/v1/places/search', {
@@ -189,7 +331,7 @@ export async function searchPlaces(
   await delay(500, signal);
 
   const mockResponse: PlaceSearchResponseDto = {
-    candidates: findMockPlaceCandidates(trimmed, hasCoords ? { lat, lng } : undefined),
+    candidates: findMockPlaceCandidates(trimmed, coords),
   };
   return mockResponse.candidates.map(mapPlaceCandidateDto);
 }

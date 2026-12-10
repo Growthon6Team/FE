@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 import type { Place } from '../types/place';
 import type { RouteOption, TransportMode } from '../types/route';
 
@@ -32,48 +33,62 @@ interface RouteState {
   resetRouteSession: () => void;
 }
 
-export const useRouteStore = create<RouteState>((set, get) => ({
-  origin: DEFAULT_CURRENT_ORIGIN,
-  locationStatus: 'idle',
-  locationError: null,
-  destination: null,
-  transportMode: 'walk',
-  routes: [],
-  selectedRouteId: null,
-  setOrigin: (origin) =>
-    set({
-      origin,
-      locationStatus: origin.isCurrentLocation ? 'resolved' : 'idle',
+export const useRouteStore = create<RouteState>()(
+  persist(
+    (set, get) => ({
+      origin: DEFAULT_CURRENT_ORIGIN,
+      locationStatus: 'idle',
       locationError: null,
-    }),
-  resetOriginToCurrent: (coords) =>
-    set({
-      origin: {
-        ...DEFAULT_CURRENT_ORIGIN,
-        address: coords?.address ?? DEFAULT_CURRENT_ORIGIN.address,
-        lat: coords?.lat ?? DEFAULT_CURRENT_ORIGIN.lat,
-        lng: coords?.lng ?? DEFAULT_CURRENT_ORIGIN.lng,
-      },
-      locationStatus: coords ? 'resolved' : 'idle',
-      locationError: null,
-    }),
-  setLocationStatus: (locationStatus, locationError = null) =>
-    set({ locationStatus, locationError }),
-  setDestination: (destination) => set({ destination }),
-  setTransportMode: (transportMode) => set({ transportMode }),
-  setRoutes: (routes) =>
-    set({
-      routes,
-      selectedRouteId: routes[0]?.id ?? null,
-    }),
-  selectRoute: (selectedRouteId) => set({ selectedRouteId }),
-  getSelectedRoute: () => {
-    const { routes, selectedRouteId } = get();
-    return routes.find((route) => route.id === selectedRouteId) ?? routes[0] ?? null;
-  },
-  resetRouteSession: () =>
-    set({
+      destination: null,
+      transportMode: 'walk',
       routes: [],
       selectedRouteId: null,
+      setOrigin: (origin) =>
+        set({
+          origin,
+          locationStatus: origin.isCurrentLocation ? 'resolved' : 'idle',
+          locationError: null,
+        }),
+      resetOriginToCurrent: (coords) =>
+        set({
+          origin: {
+            ...DEFAULT_CURRENT_ORIGIN,
+            address: coords?.address ?? DEFAULT_CURRENT_ORIGIN.address,
+            lat: coords?.lat ?? DEFAULT_CURRENT_ORIGIN.lat,
+            lng: coords?.lng ?? DEFAULT_CURRENT_ORIGIN.lng,
+          },
+          locationStatus: coords ? 'resolved' : 'idle',
+          locationError: null,
+        }),
+      setLocationStatus: (locationStatus, locationError = null) =>
+        set({ locationStatus, locationError }),
+      setDestination: (destination) => set({ destination }),
+      setTransportMode: (transportMode) => set({ transportMode }),
+      setRoutes: (routes) =>
+        set({
+          routes,
+          selectedRouteId: routes[0]?.id ?? null,
+        }),
+      selectRoute: (selectedRouteId) => set({ selectedRouteId }),
+      getSelectedRoute: () => {
+        const { routes, selectedRouteId } = get();
+        return routes.find((route) => route.id === selectedRouteId) ?? routes[0] ?? null;
+      },
+      resetRouteSession: () =>
+        set({
+          routes: [],
+          selectedRouteId: null,
+        }),
     }),
-}));
+    {
+      name: 'shimpyo-route-session',
+      partialize: (state) => ({
+        origin: state.origin,
+        destination: state.destination,
+        transportMode: state.transportMode,
+        routes: state.routes,
+        selectedRouteId: state.selectedRouteId,
+      }),
+    },
+  ),
+);

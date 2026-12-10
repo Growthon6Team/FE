@@ -37,6 +37,7 @@ function CameraPage() {
     error: cameraError,
     startCamera,
     stopCamera,
+    ensureVideoAttached,
     captureFrame,
     captureBlob,
   } = useCamera('environment');
@@ -48,15 +49,11 @@ function CameraPage() {
   const ocrAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      void startCamera('environment');
-    }, 0);
     return () => {
-      window.clearTimeout(id);
       ocrAbortRef.current?.abort();
       stopCamera();
     };
-  }, [startCamera, stopCamera]);
+  }, [stopCamera]);
 
   const runOcr = useCallback(
     async (imageInput: OcrImageInput, mockText?: string) => {
@@ -123,10 +120,18 @@ function CameraPage() {
     ocrAbortRef.current?.abort();
     setStage('capturing');
     setOcrError(undefined);
-    if (cameraStatus !== 'active') {
-      void startCamera('environment');
-    }
   };
+
+  // 최초 진입 및 인식 실패·취소 후 촬영 화면 복귀 시 <video>에 카메라 스트림 연결/재시작
+  useEffect(() => {
+    if (stage !== 'capturing' || cameraStatus === 'error') {
+      return;
+    }
+    const id = window.setTimeout(() => {
+      void ensureVideoAttached();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [cameraStatus, ensureVideoAttached, stage]);
 
   const handleBack = () => {
     if (stage === 'recognizing' || stage === 'failed') {
@@ -200,11 +205,15 @@ function CameraPage() {
           <S.Viewfinder>
             <S.VideoElement ref={videoRef} playsInline muted autoPlay />
             <S.GuideFrame>
-              <S.GuideFrameText>
-                {cameraStatus === 'active' ? '여기에 글자를 맞춰 주세요' : '카메라 준비 중...'}
-              </S.GuideFrameText>
+              {cameraStatus !== 'active' && (
+                <S.GuideFrameText>카메라 준비 중...</S.GuideFrameText>
+              )}
             </S.GuideFrame>
-            <S.ViewfinderCaption>글자가 잘 보이게 맞춰 주세요</S.ViewfinderCaption>
+            <S.ViewfinderCaption>
+              {cameraStatus === 'active'
+                ? '네모 안에 글자가 잘 보이게 맞춰 주세요'
+                : '카메라를 준비하고 있어요'}
+            </S.ViewfinderCaption>
           </S.Viewfinder>
 
           <S.BottomActions>

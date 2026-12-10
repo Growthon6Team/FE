@@ -1,9 +1,12 @@
 export type OperatingSystem = 'iOS' | 'Android' | 'Windows' | 'macOS' | '기타 OS';
+export type ApiMode = 'backend' | 'direct' | 'mock';
 
 export interface AppEnv {
   apiBaseUrl: string;
+  apiMode: ApiMode;
   useMockApi: boolean;
   tmapAppKey: string;
+  seoulOpenApiKey: string;
 }
 
 export interface ClientEnvironment {
@@ -22,17 +25,44 @@ function normalizeApiBaseUrl(rawUrl: string): string {
   return trimmed;
 }
 
+function resolveApiMode(
+  rawMode: string,
+  mockFlag: string,
+  apiBaseUrl: string,
+  tmapAppKey: string,
+): ApiMode {
+  if (rawMode === 'backend' || rawMode === 'direct' || rawMode === 'mock') {
+    return rawMode;
+  }
+  if (mockFlag === 'true') return 'mock';
+  if (mockFlag === 'false') {
+    if (apiBaseUrl) return 'backend';
+    if (tmapAppKey) return 'direct';
+    return 'backend';
+  }
+  // auto 모드: BE 주소가 있으면 backend, 없고 TMAP 키가 있으면 direct, 둘 다 없으면 mock
+  if (apiBaseUrl) return 'backend';
+  if (tmapAppKey) return 'direct';
+  return 'mock';
+}
+
 export function getAppEnv(): AppEnv {
   const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
   const apiBaseUrl = normalizeApiBaseUrl(rawBaseUrl);
-  const mockFlag = (import.meta.env.VITE_USE_MOCK as string | undefined)?.trim();
-  const useMockApi = mockFlag === 'false' ? false : !rawBaseUrl.trim() || mockFlag === 'true';
+  const mockFlag = (import.meta.env.VITE_USE_MOCK as string | undefined)?.trim() ?? '';
+  const rawMode = (import.meta.env.VITE_API_MODE as string | undefined)?.trim().toLowerCase() ?? '';
   const tmapAppKey = (import.meta.env.VITE_TMAP_APP_KEY as string | undefined)?.trim() ?? '';
+  const seoulOpenApiKey =
+    (import.meta.env.VITE_SEOUL_OPEN_API_KEY as string | undefined)?.trim() ?? '';
+
+  const apiMode = resolveApiMode(rawMode, mockFlag, apiBaseUrl, tmapAppKey);
 
   return {
     apiBaseUrl,
-    useMockApi,
+    apiMode,
+    useMockApi: apiMode === 'mock',
     tmapAppKey,
+    seoulOpenApiKey,
   };
 }
 

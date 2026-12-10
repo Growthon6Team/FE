@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import Button from '../../components/common/Button';
 import MapView from '../../components/map/MapView';
 import type { Place } from '../../types/place';
@@ -9,6 +10,11 @@ interface ArrivedProps {
 }
 
 function Arrived({ destination, onFindNewRoute }: ArrivedProps) {
+  const destinationCoords = useMemo(
+    () => ({ lat: destination.lat, lng: destination.lng }),
+    [destination.lat, destination.lng],
+  );
+
   return (
     <>
       <S.ArrivedHeader>
@@ -22,7 +28,12 @@ function Arrived({ destination, onFindNewRoute }: ArrivedProps) {
       </S.ArrivedBlock>
 
       <S.MapSlot>
-        <MapView arrived destinationName={destination.name} height={280} />
+        <MapView
+          arrived
+          destinationCoords={destinationCoords}
+          destinationName={destination.name}
+          height={280}
+        />
       </S.MapSlot>
 
       <S.BottomActions>
@@ -34,4 +45,4 @@ function Arrived({ destination, onFindNewRoute }: ArrivedProps) {
   );
 }
 
-export default Arrived;
+export default memo(Arrived);

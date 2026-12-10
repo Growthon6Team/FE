@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { searchPlaces } from '../../api/placeApi';
 import Button from '../../components/common/Button';
@@ -41,6 +41,7 @@ function resolveInitialStage(navState: SearchLocationState | null): SearchStage 
 
 function SearchContent({ targetType, navState }: SearchContentProps) {
   const navigate = useNavigate();
+  const [, startTransition] = useTransition();
 
   const origin = useRouteStore((state) => state.origin);
   const setOrigin = useRouteStore((state) => state.setOrigin);
@@ -87,9 +88,11 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
           return;
         }
 
-        setResults(found);
-        setSelectedPlaceId(found[0].id);
-        setStage('result');
+        startTransition(() => {
+          setResults(found);
+          setSelectedPlaceId(found[0].id);
+          setStage('result');
+        });
       } catch (err) {
         if (isCanceledError(err)) return;
 
@@ -111,7 +114,7 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
         setStage('request-error');
       }
     },
-    [origin.lat, origin.lng],
+    [origin.lat, origin.lng, startTransition],
   );
 
   useEffect(() => {
@@ -138,7 +141,7 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
     setStage('input');
   };
 
-  const handleUseCurrentLocation = async () => {
+  const handleUseCurrentLocation = useCallback(async () => {
     const pos = await requestCurrentPosition();
     if (!pos) {
       setStage('location-error');
@@ -147,9 +150,9 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
 
     resetOriginToCurrent({ lat: pos.lat, lng: pos.lng });
     navigate(-1);
-  };
+  }, [navigate, requestCurrentPosition, resetOriginToCurrent]);
 
-  const handleConfirmPlace = () => {
+  const handleConfirmPlace = useCallback(() => {
     const chosen = results.find((item) => item.id === selectedPlaceId) ?? results[0];
     if (!chosen) return;
 
@@ -161,8 +164,41 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
 
     setDestination(chosen);
     addRecentPlace(chosen);
-    navigate('/route-select');
-  };
+    startTransition(() => {
+      navigate('/route-select');
+    });
+  }, [
+    addRecentPlace,
+    navigate,
+    results,
+    selectedPlaceId,
+    setDestination,
+    setOrigin,
+    startTransition,
+    targetType,
+  ]);
+
+  const handleChangeOrigin = useCallback(() => {
+    navigate('/search/origin');
+  }, [navigate]);
+
+  const handleEditInput = useCallback(() => {
+    setStage('input');
+  }, []);
+
+  const handleGoToCamera = useCallback(() => {
+    startTransition(() => {
+      navigate('/camera');
+    });
+  }, [navigate, startTransition]);
+
+  const handleRetryLocation = useCallback(() => {
+    void handleUseCurrentLocation();
+  }, [handleUseCurrentLocation]);
+
+  const handleRetrySearch = useCallback(() => {
+    void runSearch(query);
+  }, [query, runSearch]);
 
   const handleBack = () => {
     if (stage === 'loading') {
@@ -209,14 +245,14 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
             locating={geoStatus === 'locating'}
             onQueryChange={setQuery}
             onClear={() => setQuery('')}
-            onUseCurrentLocation={() => void handleUseCurrentLocation()}
+            onUseCurrentLocation={handleRetryLocation}
             onSubmit={handleSubmit}
           />
         ) : (
           <Destination
             originName={origin.name}
             query={query}
-            onChangeOrigin={() => navigate('/search/origin')}
+            onChangeOrigin={handleChangeOrigin}
             onQueryChange={setQuery}
             onClear={() => setQuery('')}
             onSubmit={handleSubmit}
@@ -248,9 +284,9 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
           query={query}
           results={results}
           selectedPlaceId={selectedPlaceId}
-          onChangeOrigin={() => navigate('/search/origin')}
+          onChangeOrigin={handleChangeOrigin}
           onSelectPlace={setSelectedPlaceId}
-          onEditQuery={() => setStage('input')}
+          onEditQuery={handleEditInput}
           onConfirm={handleConfirmPlace}
         />
       )}
@@ -262,8 +298,8 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
           originName={origin.name}
           query={query}
           errorMessage={geoError?.message}
-          onRetryLocation={() => void handleUseCurrentLocation()}
-          onEditInput={() => setStage('input')}
+          onRetryLocation={handleRetryLocation}
+          onEditInput={handleEditInput}
         />
       )}
 
@@ -274,9 +310,9 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
           originName={origin.name}
           query={query}
           errorMessage={searchErrorMessage}
-          onChangeOrigin={() => navigate('/search/origin')}
-          onGoToCamera={() => navigate('/camera')}
-          onEditInput={() => setStage('input')}
+          onChangeOrigin={handleChangeOrigin}
+          onGoToCamera={handleGoToCamera}
+          onEditInput={handleEditInput}
         />
       )}
 
@@ -287,9 +323,9 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
           originName={origin.name}
           query={query}
           errorMessage={searchErrorMessage}
-          onChangeOrigin={() => navigate('/search/origin')}
-          onRetrySearch={() => void runSearch(query)}
-          onEditInput={() => setStage('input')}
+          onChangeOrigin={handleChangeOrigin}
+          onRetrySearch={handleRetrySearch}
+          onEditInput={handleEditInput}
         />
       )}
     </S.Container>

@@ -1,5 +1,5 @@
 import { apiClient, createApiError } from './client';
-import { findMockPlaceCandidates, mapPlaceCandidateDto } from './placeApi';
+import { findMockPlaceCandidates, mapPlaceCandidateDto, searchPlaces } from './placeApi';
 import type { OcrSearchResponseDto, OcrSearchResult } from '../types/place';
 import { getAppEnv } from '../utils/env';
 import { roundCoordinate } from '../utils/location';
@@ -12,6 +12,10 @@ export interface RecognizeOptions {
   signal?: AbortSignal;
   mockText?: string;
   simulateFailure?: boolean;
+}
+
+interface LegacyOcrExtractResponse {
+  extractedText?: string;
 }
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -135,10 +139,10 @@ export async function recognizeTextFromImage(
   options: RecognizeOptions = {},
 ): Promise<OcrSearchResult> {
   const { lat, lng, signal, mockText, simulateFailure } = options;
-  const { useMockApi } = getAppEnv();
+  const { apiMode } = getAppEnv();
   const hasCoords = isValidCoordinatePair(lat, lng);
 
-  if (!useMockApi) {
+  if (apiMode === 'backend') {
     const uploadFile = toUploadFile(imageInput);
     validateUploadFile(uploadFile);
 
@@ -163,6 +167,34 @@ export async function recognizeTextFromImage(
     }
 
     return mapped;
+  }
+
+  // direct 모드: 기존 BE OCR(/api/ocr/extract)이 떠 있으면 텍스트 추출 후 TMAP POI로 후보 검색
+  if (apiMode === 'direct') {
+    const uploadFile = toUploadFile(imageInput);
+    validateUploadFile(uploadFile);
+
+    if (mockText?.trim()) {
+      const candidates = await searchPlaces(mockText.trim(), { lat, lng, signal });
+      return { rawText: mockText.trim(), candidates };
+    }
+
+    const formData = new FormData();
+    formData.append('file', uploadFile);
+
+    const response = await apiClient.post<LegacyOcrExtractResponse>('/api/ocr/extract', formData, {
+      signal,
+      timeout: 15000,
+    });
+
+    const extracted =
+      typeof response.data?.extractedText === 'string' ? response.data.extractedText.trim() : '';
+    if (!extracted) {
+      throw createApiError('OCR_TEXT_NOT_FOUND', undefined, 422);
+    }
+
+    const candidates = await searchPlaces(extracted, { lat, lng, signal });
+    return { rawText: extracted, candidates };
   }
 
   await delay(900, signal);

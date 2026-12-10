@@ -78,29 +78,37 @@ export const GuideFrame = styled.div`
   align-items: center;
   justify-content: center;
   width: 88%;
-  min-height: 112px;
+  min-height: 132px;
   padding: 16px;
-  border: 2px solid var(--color-border-strong);
-  background-color: rgba(255, 255, 255, 0.88);
+  border: 2.5px solid #ffffff;
+  border-radius: 6px;
+  background-color: transparent;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.32);
   text-align: center;
+  pointer-events: none;
 `;
 
 export const GuideFrameText = styled.span`
-  font-size: var(--font-size-xl);
+  padding: 6px 12px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.55);
+  font-size: var(--font-size-md);
   font-weight: 700;
-  color: var(--color-text-primary);
+  color: #ffffff;
 `;
 
 export const ViewfinderCaption = styled.p`
   position: relative;
-  z-index: 1;
-  margin-top: 24px;
-  padding: 6px 12px;
-  background-color: rgba(255, 255, 255, 0.9);
+  z-index: 2;
+  margin-top: 20px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.62);
   font-size: var(--font-size-sm);
   font-weight: 600;
-  color: var(--color-text-secondary);
+  color: #ffffff;
   text-align: center;
+  pointer-events: none;
 `;
 
 export const PermissionGuideList = styled.ul`

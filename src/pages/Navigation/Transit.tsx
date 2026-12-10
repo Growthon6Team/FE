@@ -1,17 +1,31 @@
+import { memo, useDeferredValue, useMemo } from 'react';
 import Button from '../../components/common/Button';
 import MapView from '../../components/map/MapView';
-import type { Place } from '../../types/place';
-import type { RouteStep } from '../../types/route';
+import type { Coordinates, Place } from '../../types/place';
+import type { RouteLegDto, RouteStep, ShelterSpot } from '../../types/route';
 import * as S from './NavigationPage.styles';
 
 interface TransitProps {
   step: RouteStep;
+  originCoords: Coordinates;
   destination: Place;
+  legs?: RouteLegDto[];
+  shelters?: ShelterSpot[];
+  liveShelter?: ShelterSpot | null;
   onNextStep: () => void;
   onSimulateGpsLost: () => void;
 }
 
-function Transit({ step, destination, onNextStep, onSimulateGpsLost }: TransitProps) {
+function Transit({
+  step,
+  originCoords,
+  destination,
+  legs,
+  shelters,
+  liveShelter,
+  onNextStep,
+  onSimulateGpsLost,
+}: TransitProps) {
   const buttonLabel =
     step.actionLabel ||
     (step.kind === 'boarding'
@@ -19,6 +33,15 @@ function Transit({ step, destination, onNextStep, onSimulateGpsLost }: TransitPr
       : step.kind === 'riding'
         ? '내렸어요'
         : '정류장에 도착했어요');
+
+  const deferredShelter = useDeferredValue(liveShelter ?? step.shelterNearby ?? null);
+  const deferredBusStopLabel = useDeferredValue(
+    step.stopName ?? (step.busNumber ? `${step.busNumber}번 정류장` : undefined),
+  );
+  const destinationCoords = useMemo(
+    () => ({ lat: destination.lat, lng: destination.lng }),
+    [destination.lat, destination.lng],
+  );
 
   return (
     <>
@@ -31,9 +54,13 @@ function Transit({ step, destination, onNextStep, onSimulateGpsLost }: TransitPr
       <S.MapSlot>
         <MapView
           mode="transit"
+          originCoords={originCoords}
+          destinationCoords={destinationCoords}
           destinationName={destination.name}
-          shelter={step.shelterNearby ?? null}
-          busStopLabel={step.stopName ?? (step.busNumber ? `${step.busNumber}번 정류장` : undefined)}
+          legs={legs}
+          shelters={shelters}
+          shelter={deferredShelter}
+          busStopLabel={deferredBusStopLabel}
         />
       </S.MapSlot>
 
@@ -58,4 +85,4 @@ function Transit({ step, destination, onNextStep, onSimulateGpsLost }: TransitPr
   );
 }
 
-export default Transit;
+export default memo(Transit);
