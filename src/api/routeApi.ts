@@ -1272,7 +1272,7 @@ export async function fetchRoutes({
     const response = await apiClient.post<RouteSearchResponseDto>(
       '/api/v1/routes/search',
       requestBody,
-      { signal },
+      { signal, timeout: 20000 },
     );
 
     return mapRouteSearchResponse(response.data, mode, destination);
