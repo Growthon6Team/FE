@@ -2,7 +2,6 @@ import { apiClient, createApiError } from './client';
 import { findMockPlaceCandidates, mapPlaceCandidateDto, searchPlaces } from './placeApi';
 import type { OcrSearchResponseDto, OcrSearchResult } from '../types/place';
 import { getAppEnv } from '../utils/env';
-import { roundCoordinate } from '../utils/location';
 
 export type OcrImageInput = File | Blob | string;
 
@@ -149,14 +148,8 @@ export async function recognizeTextFromImage(
     const formData = new FormData();
     formData.append('image', uploadFile);
 
-    const params: Record<string, number> = {};
-    if (hasCoords) {
-      params.lat = roundCoordinate(lat!);
-      params.lng = roundCoordinate(lng!);
-    }
-
+    // BE KakaoLocalClient가 lat/lng 전달 시 sort=distance를 적용해 정확도순 매칭이 깨지므로 좌표 미전달
     const response = await apiClient.post<OcrSearchResponseDto>('/api/v1/ocr/search', formData, {
-      params,
       signal,
       timeout: 15000,
     });

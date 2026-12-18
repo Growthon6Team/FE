@@ -313,14 +313,10 @@ export async function searchPlaces(
   }
 
   if (apiMode === 'backend') {
-    const params: Record<string, string | number> = { query: trimmed };
-    if (coords) {
-      params.lat = roundCoordinate(coords.lat);
-      params.lng = roundCoordinate(coords.lng);
-    }
-
+    // BE KakaoLocalClient가 lat/lng 전달 시 sort=distance를 적용해 먼 지명(예: 서울역)이
+    // 현재 위치 주변 역/장소로 밀리는 문제가 있어, 정확도순 검색을 위해 query만 전달합니다.
     const response = await apiClient.get<PlaceSearchResponseDto>('/api/v1/places/search', {
-      params,
+      params: { query: trimmed },
       signal,
     });
 
