@@ -32,3 +32,6 @@ docs/
 .env.*
 !.env.example
 
+
+.vercel
+.env*

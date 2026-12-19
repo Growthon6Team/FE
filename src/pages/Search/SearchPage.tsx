@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { searchPlaces } from '../../api/placeApi';
+import { LoadingProgressBar } from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useRecentStore } from '../../store/useRecentStore';
@@ -219,12 +220,13 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
 
   const getPageTitle = (): string => {
     if (stage === 'loading') return '장소 검색';
-    if (stage === 'location-error') return '출발지 설정';
+    if (stage === 'location-error') return '출발지 입력';
+    if (stage === 'empty-error') return targetType === 'origin' ? '출발지 확인' : '목적지 확인';
     if (stage === 'result') {
       if (results.length === 1) {
         return targetType === 'origin' ? '출발지 확인' : '목적지 확인';
       }
-      return '장소 선택';
+      return targetType === 'origin' ? '출발지 입력' : '목적지 입력';
     }
     return targetType === 'origin' ? '출발지 입력' : '목적지 입력';
   };
@@ -232,9 +234,11 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
   return (
     <S.Container>
       <S.TopBar>
-        <S.BackButton type="button" onClick={handleBack}>
-          이전
-        </S.BackButton>
+        {stage !== 'loading' && (
+          <S.BackButton type="button" onClick={handleBack}>
+            이전
+          </S.BackButton>
+        )}
         <S.PageTitle>{getPageTitle()}</S.PageTitle>
       </S.TopBar>
 
@@ -262,15 +266,13 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
       {stage === 'loading' && (
         <>
           <S.LoadingBox role="status" aria-live="polite">
-            <S.InfoTitle>잠시만 기다려 주세요</S.InfoTitle>
-            <S.InfoDesc>
-              입력한 이름과 주소를 확인해요.
-              <br />
-              검색이 끝나면 장소를 보여드려요.
-            </S.InfoDesc>
+            <LoadingProgressBar />
+            <S.LoadingTitle>잠시만 기다려 주세요</S.LoadingTitle>
+            <S.LoadingSubtitle>입력한 이름과 주소를 확인해요</S.LoadingSubtitle>
+            <S.LoadingHint>검색이 끝나면 장소를 보여드려요</S.LoadingHint>
           </S.LoadingBox>
           <S.BottomActions>
-            <Button variant="primary" fullWidth onClick={handleCancelSearch}>
+            <Button variant="secondary" fullWidth onClick={handleCancelSearch}>
               검색 취소
             </Button>
           </S.BottomActions>

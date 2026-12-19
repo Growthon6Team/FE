@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import styled from 'styled-components';
 import StartPage from './pages/Start/StartPage';
 
+const OnboardingPage = lazy(() => import('./pages/Onboarding/OnboardingPage'));
 const MainPage = lazy(() => import('./pages/Main/MainPage'));
 const SearchPage = lazy(() => import('./pages/Search/SearchPage'));
 const CameraPage = lazy(() => import('./pages/Camera/CameraPage'));
@@ -15,8 +16,8 @@ const AppShell = styled.div`
   max-width: 480px;
   min-height: 100dvh;
   margin: 0 auto;
-  background-color: #ffffff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+  background-color: var(--color-bg-surface);
+  box-shadow: 0 0 0 1px rgba(13, 42, 82, 0.08);
 `;
 
 const RouteFallback = styled.main`
@@ -27,8 +28,8 @@ const RouteFallback = styled.main`
   min-height: 100dvh;
   padding: 24px;
   font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--color-text-secondary);
+  font-weight: 700;
+  color: var(--color-text-brand);
   background-color: var(--color-bg-surface);
 `;
 
@@ -39,6 +40,7 @@ function App() {
         <Suspense fallback={<RouteFallback role="status">화면을 불러오고 있어요...</RouteFallback>}>
           <Routes>
             <Route path="/" element={<StartPage />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/main" element={<MainPage />} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/search/:type" element={<SearchPage />} />

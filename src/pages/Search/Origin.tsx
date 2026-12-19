@@ -28,34 +28,33 @@ function Origin({
           <S.SmallLabel>출발 방법</S.SmallLabel>
           <S.SummaryValue>직접 입력</S.SummaryValue>
         </S.SummaryInfo>
-        <Button
-          variant="secondary"
-          size="sm"
+        <S.InlineOutlineButton
+          type="button"
           onClick={onUseCurrentLocation}
           disabled={locating}
         >
           {locating ? '확인 중...' : '현위치'}
-        </Button>
+        </S.InlineOutlineButton>
       </S.SummaryRow>
 
       <form onSubmit={onSubmit}>
         <S.FieldBlock>
           <S.FieldLabel htmlFor="origin-search-input">출발지</S.FieldLabel>
-          <S.InputBox>
-            <S.TextInput
-              id="origin-search-input"
-              type="text"
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              placeholder="예: 시청역"
-              autoFocus
-            />
-            {query && (
-              <Button variant="secondary" size="sm" onClick={onClear}>
-                지우기
-              </Button>
-            )}
-          </S.InputBox>
+          <S.InputRow>
+            <S.InputBox>
+              <S.TextInput
+                id="origin-search-input"
+                type="text"
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                placeholder="예: 시청역"
+                autoFocus
+              />
+            </S.InputBox>
+            <S.SideActionButton type="button" onClick={onClear} disabled={!query}>
+              지우기
+            </S.SideActionButton>
+          </S.InputRow>
         </S.FieldBlock>
 
         <S.HelperText>출발할 곳을 입력해요</S.HelperText>

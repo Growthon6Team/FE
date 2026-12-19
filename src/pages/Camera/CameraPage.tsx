@@ -14,7 +14,7 @@ type CameraViewStage = 'capturing' | 'recognizing' | 'failed';
 function resolveOcrErrorMessage(code: ApiErrorCode, fallbackMessage: string): string {
   switch (code) {
     case 'OCR_TEXT_NOT_FOUND':
-      return '종이가 잘 보이게 다시 찍어 주세요.';
+      return '종이가 잘 보이게 다시 찍어 주세요';
     case 'INVALID_IMAGE_FILE':
     case 'INVALID_REQUEST':
       return fallbackMessage || 'JPG 또는 PNG(10MB 이하) 사진으로 다시 시도해 주세요.';
@@ -24,7 +24,7 @@ function resolveOcrErrorMessage(code: ApiErrorCode, fallbackMessage: string): st
     case 'INTERNAL_SERVER_ERROR':
       return fallbackMessage;
     default:
-      return fallbackMessage || '종이가 잘 보이게 다시 찍어 주세요.';
+      return fallbackMessage || '종이가 잘 보이게 다시 찍어 주세요';
   }
 }
 
@@ -85,7 +85,7 @@ function CameraPage() {
         if (isCanceledError(err)) return;
         const message = isApiError(err)
           ? resolveOcrErrorMessage(err.code, err.message)
-          : '종이가 잘 보이게 다시 찍어 주세요.';
+          : '종이가 잘 보이게 다시 찍어 주세요';
         setOcrError(message);
         setStage('failed');
       }
@@ -147,7 +147,6 @@ function CameraPage() {
     navigate('/search/destination');
   };
 
-  const pageTitle = stage === 'failed' ? '목적지 입력' : '목적지 촬영';
   const showCameraOff = stage === 'capturing' && cameraStatus === 'error';
 
   return (
@@ -156,7 +155,7 @@ function CameraPage() {
         <S.BackButton type="button" onClick={handleBack}>
           이전
         </S.BackButton>
-        <S.PageTitle>{pageTitle}</S.PageTitle>
+        <S.PageTitle>목적지 촬영</S.PageTitle>
       </S.TopBar>
 
       <S.HiddenFileInput
@@ -211,7 +210,7 @@ function CameraPage() {
             </S.GuideFrame>
             <S.ViewfinderCaption>
               {cameraStatus === 'active'
-                ? '네모 안에 글자가 잘 보이게 맞춰 주세요'
+                ? '글자가 잘 보이게 맞춰 주세요'
                 : '카메라를 준비하고 있어요'}
             </S.ViewfinderCaption>
           </S.Viewfinder>

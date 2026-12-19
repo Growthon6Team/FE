@@ -1,4 +1,5 @@
 import { memo, useDeferredValue, useMemo } from 'react';
+import { ShelterCommaIcon } from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
 import MapView from '../../components/map/MapView';
 import type { Coordinates, Place } from '../../types/place';
@@ -13,10 +14,7 @@ interface WalkProps {
   shelters?: ShelterSpot[];
   liveShelter?: ShelterSpot | null;
   remainingDestMeters?: number | null;
-  isFinalStep: boolean;
   onReroute: () => void;
-  onAdvanceStep: () => void;
-  onSimulateGpsLost: () => void;
 }
 
 function Walk({
@@ -27,10 +25,7 @@ function Walk({
   shelters,
   liveShelter,
   remainingDestMeters,
-  isFinalStep,
   onReroute,
-  onAdvanceStep,
-  onSimulateGpsLost,
 }: WalkProps) {
   const activeShelter = liveShelter ?? step.shelterNearby ?? null;
   const hasShelter = Boolean(activeShelter);
@@ -57,7 +52,7 @@ function Walk({
         <S.SubText>{step.subText}</S.SubText>
       </S.InstructionBanner>
 
-      <S.MapSlot>
+      <S.MapSlot $compact={hasShelter}>
         <MapView
           mode="walk"
           originCoords={originCoords}
@@ -66,28 +61,29 @@ function Walk({
           legs={legs}
           shelters={shelters}
           shelter={deferredShelter}
+          minHeight={hasShelter ? 290 : 400}
         />
       </S.MapSlot>
 
-      <S.InfoCard $highlight={hasShelter}>
-        <S.CardLabel>{cardLabel}</S.CardLabel>
-        <S.CardTitle>{cardTitle}</S.CardTitle>
-        <S.CardSubText>{cardSubText}</S.CardSubText>
-      </S.InfoCard>
+      {hasShelter && (
+        <S.InfoCard $highlight>
+          <ShelterCommaIcon size={52} withBorder />
+          <S.InfoCardBody>
+            <S.CardLabel>{cardLabel}</S.CardLabel>
+            <S.CardTitle>{cardTitle}</S.CardTitle>
+            <S.CardSubText>{cardSubText}</S.CardSubText>
+          </S.InfoCardBody>
+        </S.InfoCard>
+      )}
 
       <S.BottomActions>
-        <Button variant="primary" fullWidth onClick={onReroute}>
+        <Button
+          variant={step.kind === 'final-walk' ? 'primary' : 'secondary'}
+          fullWidth
+          onClick={onReroute}
+        >
           길 다시 찾기
         </Button>
-
-        <S.SimulationBar aria-label="안내 단계 테스트">
-          <S.SimButton type="button" onClick={onAdvanceStep}>
-            {isFinalStep ? '도착 화면 보기' : '다음 도보 구간'}
-          </S.SimButton>
-          <S.SimButton type="button" onClick={onSimulateGpsLost}>
-            위치 끊김 테스트
-          </S.SimButton>
-        </S.SimulationBar>
       </S.BottomActions>
     </>
   );

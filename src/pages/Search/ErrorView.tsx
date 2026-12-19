@@ -43,13 +43,19 @@ function ErrorView({
         </S.SummaryRow>
 
         <S.FieldBlock>
-          <S.SmallLabel>출발지</S.SmallLabel>
-          <S.StaticQueryBox>
-            <S.QueryText>{query || '출발지 입력'}</S.QueryText>
-            <Button variant="secondary" size="sm" onClick={onEditInput}>
+          <S.FieldLabel as="span">출발지</S.FieldLabel>
+          <S.InputRow>
+            <S.StaticQueryBox>
+              {query ? (
+                <S.QueryText>{query}</S.QueryText>
+              ) : (
+                <S.QueryPlaceholder>출발지 입력</S.QueryPlaceholder>
+              )}
+            </S.StaticQueryBox>
+            <S.SideActionButton type="button" onClick={onEditInput}>
               수정
-            </Button>
-          </S.StaticQueryBox>
+            </S.SideActionButton>
+          </S.InputRow>
         </S.FieldBlock>
 
         <S.PromptHeading>출발지를 직접 입력해요</S.PromptHeading>
@@ -57,7 +63,13 @@ function ErrorView({
         <S.InfoBox>
           <S.InfoTitle>위치 사용을 확인해요</S.InfoTitle>
           <S.InfoDesc>
-            {errorMessage || '출발지를 직접 정해도 괜찮아요. 위치 권한은 설정에서 바꿀 수 있어요.'}
+            {errorMessage || (
+              <>
+                출발지를 직접 정해도 괜찮아요 ·
+                <br />
+                위치 권한은 설정에서 바꿔요
+              </>
+            )}
           </S.InfoDesc>
         </S.InfoBox>
 
@@ -86,14 +98,14 @@ function ErrorView({
               <S.SmallLabel>출발지</S.SmallLabel>
               <S.SummaryValue>{originName}</S.SummaryValue>
             </S.SummaryInfo>
-            <Button variant="secondary" size="sm" onClick={onChangeOrigin}>
+            <S.InlineOutlineButton type="button" onClick={onChangeOrigin}>
               변경
-            </Button>
+            </S.InlineOutlineButton>
           </S.SummaryRow>
         )}
 
         <S.FieldBlock>
-          <S.SmallLabel>{fieldLabel}</S.SmallLabel>
+          <S.FieldLabel as="span">{fieldLabel}</S.FieldLabel>
           <S.StaticQueryBox>
             <S.QueryText>{query}</S.QueryText>
           </S.StaticQueryBox>
@@ -107,14 +119,14 @@ function ErrorView({
         </S.InfoBox>
 
         <S.BottomActions>
+          <Button variant="secondary" fullWidth onClick={onEditInput}>
+            {editButtonLabel}
+          </Button>
           {onRetrySearch && (
             <Button variant="primary" fullWidth onClick={onRetrySearch}>
               다시 시도
             </Button>
           )}
-          <Button variant="secondary" fullWidth onClick={onEditInput}>
-            {editButtonLabel}
-          </Button>
         </S.BottomActions>
       </>
     );
@@ -128,14 +140,14 @@ function ErrorView({
             <S.SmallLabel>출발지</S.SmallLabel>
             <S.SummaryValue>{originName}</S.SummaryValue>
           </S.SummaryInfo>
-          <Button variant="secondary" size="sm" onClick={onChangeOrigin}>
+          <S.InlineOutlineButton type="button" onClick={onChangeOrigin}>
             변경
-          </Button>
+          </S.InlineOutlineButton>
         </S.SummaryRow>
       )}
 
       <S.FieldBlock>
-        <S.SmallLabel>{fieldLabel}</S.SmallLabel>
+        <S.FieldLabel as="span">{fieldLabel}</S.FieldLabel>
         <S.StaticQueryBox>
           <S.QueryText>{query}</S.QueryText>
         </S.StaticQueryBox>
@@ -150,9 +162,9 @@ function ErrorView({
             errorMessage
           ) : (
             <>
-              이름이나 주소를 확인해 주세요.
+              이름이나 주소를 확인해 주세요 ·
               <br />
-              입력한 글자를 고칠 수 있어요.
+              입력한 글자를 고칠 수 있어요
             </>
           )}
         </S.InfoDesc>

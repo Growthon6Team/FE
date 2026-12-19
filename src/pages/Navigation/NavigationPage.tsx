@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useTransition } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AlertCircleIcon } from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useSound } from '../../hooks/useSound';
@@ -45,8 +46,6 @@ function NavigationPage() {
   const setShowStopModal = useNavigationStore((state) => state.setShowStopModal);
   const resetNavigation = useNavigationStore((state) => state.resetNavigation);
 
-  const [ignoreGpsLoss, setIgnoreGpsLoss] = useState(false);
-  const [simulatedGpsLost, setSimulatedGpsLost] = useState(false);
   const lastSpokenKeyRef = useRef<string | null>(null);
   const hasLiveGpsRef = useRef(false);
 
@@ -61,7 +60,6 @@ function NavigationPage() {
     destination &&
       selectedRoute &&
       currentStep &&
-      !ignoreGpsLoss &&
       status !== 'arrived' &&
       status !== 'idle',
   );
@@ -129,7 +127,7 @@ function NavigationPage() {
         });
       }
 
-      if (status === 'gps-lost' && !simulatedGpsLost) {
+      if (status === 'gps-lost') {
         setStatus('guiding');
       }
 
@@ -182,7 +180,6 @@ function NavigationPage() {
     resetOriginToCurrent,
     setStatus,
     shouldWatchGps,
-    simulatedGpsLost,
     speak,
     status,
     steps.length,
@@ -255,28 +252,15 @@ function NavigationPage() {
     nextStep(steps.length);
   }, [nextStep, steps.length]);
 
-  const handleSimulateGpsLost = useCallback(() => {
-    setSimulatedGpsLost(true);
-    setStatus('gps-lost');
-  }, [setStatus]);
-
   const handleContinueStopModal = useCallback(() => {
     setShowStopModal(false);
   }, [setShowStopModal]);
 
   const handleRecoverGps = async () => {
-    setIgnoreGpsLoss(false);
     const pos = await requestCurrentPosition();
     if (!pos) return;
 
-    setSimulatedGpsLost(false);
     startTracking();
-    setStatus('guiding');
-  };
-
-  const handleContinueWithoutGps = () => {
-    setSimulatedGpsLost(false);
-    setIgnoreGpsLoss(true);
     setStatus('guiding');
   };
 
@@ -305,7 +289,6 @@ function NavigationPage() {
   }
 
   const isWalkStep = currentStep.kind === 'walk' || currentStep.kind === 'final-walk';
-  const isFinalStep = currentStepIndex >= steps.length - 1;
 
   return (
     <S.Container>
@@ -325,23 +308,21 @@ function NavigationPage() {
 
       {status === 'gps-lost' ? (
         <>
-          <S.InstructionBanner role="alert">
-            <S.Headline>위치 확인이 어려워요</S.Headline>
-            <S.InstructionText>위치 설정을 확인해 주세요</S.InstructionText>
-            <S.SubText>다음 길 안내를 잠시 멈췄어요</S.SubText>
-          </S.InstructionBanner>
+          <S.WarningBanner role="alert">
+            <AlertCircleIcon size={58} />
+            <S.WarningTextGroup>
+              <S.WarningHeadline>위치 확인이 어려워요</S.WarningHeadline>
+              <S.WarningSubText>위치 설정을 확인해 주세요</S.WarningSubText>
+            </S.WarningTextGroup>
+          </S.WarningBanner>
 
           <S.GpsLostPlaceholder>
             {geoStatus === 'locating'
               ? '현재 위치를 다시 확인하고 있어요'
-              : '위치 권한과 GPS 상태를 확인해 주세요'}
+              : (geoError?.message ?? '위치 권한과 GPS 상태를 확인해 주세요')}
           </S.GpsLostPlaceholder>
 
-          <S.InfoCard>
-            <S.CardLabel>위치 확인 필요</S.CardLabel>
-            <S.CardTitle>위치 확인 후 다시 안내해요</S.CardTitle>
-            <S.CardSubText>{geoError?.message || '선택한 경로는 유지해요'}</S.CardSubText>
-          </S.InfoCard>
+          <S.GpsPausedText>다음 길 안내를 잠시 멈췄어요</S.GpsPausedText>
 
           <S.BottomActions>
             <Button
@@ -351,9 +332,6 @@ function NavigationPage() {
               onClick={() => void handleRecoverGps()}
             >
               {geoStatus === 'locating' ? '위치 확인 중...' : '위치 다시 확인'}
-            </Button>
-            <Button variant="secondary" fullWidth onClick={handleContinueWithoutGps}>
-              위치 없이 계속 안내
             </Button>
           </S.BottomActions>
         </>
@@ -366,10 +344,7 @@ function NavigationPage() {
           shelters={selectedRoute.shelters}
           liveShelter={liveNearbyShelter}
           remainingDestMeters={remainingDestMeters}
-          isFinalStep={isFinalStep}
           onReroute={handleReroute}
-          onAdvanceStep={handleAdvanceStep}
-          onSimulateGpsLost={handleSimulateGpsLost}
         />
       ) : (
         <Transit
@@ -380,7 +355,6 @@ function NavigationPage() {
           shelters={selectedRoute.shelters}
           liveShelter={liveNearbyShelter}
           onNextStep={handleAdvanceStep}
-          onSimulateGpsLost={handleSimulateGpsLost}
         />
       )}
 

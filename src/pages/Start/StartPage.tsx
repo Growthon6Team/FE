@@ -2,6 +2,7 @@ import { useCallback, useEffect, useTransition, type KeyboardEvent } from 'react
 import { useNavigate } from 'react-router-dom';
 import { useNavigationStore } from '../../store/useNavigationStore';
 import { useRouteStore } from '../../store/useRouteStore';
+import { ONBOARDING_DONE_KEY } from '../Onboarding/OnboardingPage.styles';
 import * as S from './StartPage.styles';
 
 interface StartPageProps {
@@ -10,9 +11,17 @@ interface StartPageProps {
   autoRedirectMs?: number;
 }
 
+function hasCompletedOnboarding(): boolean {
+  try {
+    return window.localStorage.getItem(ONBOARDING_DONE_KEY) === 'true';
+  } catch {
+    return true;
+  }
+}
+
 function StartPage({
-  logoWidth = 200,
-  logoHeight = 200,
+  logoWidth = 196,
+  logoHeight = 216,
   autoRedirectMs = 1500,
 }: StartPageProps) {
   const navigate = useNavigate();
@@ -28,11 +37,17 @@ function StartPage({
       (navStatus === 'guiding' || navStatus === 'gps-lost' || navStatus === 'resting'),
   );
 
+  const nextPath = hasActiveGuidance
+    ? '/navigation'
+    : hasCompletedOnboarding()
+      ? '/main'
+      : '/onboarding';
+
   const handleGoNext = useCallback(() => {
     startTransition(() => {
-      navigate(hasActiveGuidance ? '/navigation' : '/main', { replace: true });
+      navigate(nextPath, { replace: true });
     });
-  }, [hasActiveGuidance, navigate, startTransition]);
+  }, [navigate, nextPath, startTransition]);
 
   useEffect(() => {
     if (hasActiveGuidance) {
@@ -41,9 +56,12 @@ function StartPage({
       handleGoNext();
       return;
     }
-    // 스플래시 노출 시간 동안 MainPage 지연 청크를 미리 불러옴
-    void import('../Main/MainPage');
-  }, [handleGoNext, hasActiveGuidance]);
+    if (nextPath === '/onboarding') {
+      void import('../Onboarding/OnboardingPage');
+    } else {
+      void import('../Main/MainPage');
+    }
+  }, [handleGoNext, hasActiveGuidance, nextPath]);
 
   useEffect(() => {
     if (hasActiveGuidance || autoRedirectMs <= 0) return;

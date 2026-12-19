@@ -5,7 +5,7 @@ interface LogoBoxProps {
   $height?: number | string;
 }
 
-const formatSize = (size?: number | string, fallback = '200px'): string => {
+const formatSize = (size?: number | string, fallback = '196px'): string => {
   if (size === undefined) return fallback;
   return typeof size === 'number' ? `${size}px` : size;
 };
@@ -17,9 +17,10 @@ export const Container = styled.main`
   justify-content: center;
   width: 100%;
   min-height: 100dvh;
-  padding: 0 20px 60px; /* 시안처럼 화면 정중앙보다 살짝 위에 배치 */
-  background-color: #ffffff;
+  padding: 0 24px 56px;
+  background-color: var(--color-bg-splash);
   box-sizing: border-box;
+  cursor: pointer;
 `;
 
 export const LogoBox = styled.div<LogoBoxProps>`
@@ -32,7 +33,6 @@ export const LogoBox = styled.div<LogoBoxProps>`
   background-color: transparent;
   flex-shrink: 0;
 
-  /* 로고 이미지/SVG를 넣었을 때 박스 크기에 자동 맞춤 */
   img,
   svg {
     width: 100%;
@@ -42,11 +42,12 @@ export const LogoBox = styled.div<LogoBoxProps>`
 `;
 
 export const Slogan = styled.p`
-  margin: 24px 0 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: #111111;
+  margin: 28px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--color-text-inverse);
   text-align: center;
   word-break: keep-all;
+  letter-spacing: -0.01em;
 `;

@@ -18,6 +18,7 @@ function Arrived({ destination, onFindNewRoute }: ArrivedProps) {
   return (
     <>
       <S.ArrivedHeader>
+        <S.LogoMark src={`${import.meta.env.BASE_URL}Glowthon6logo.png`} alt="" aria-hidden="true" />
         <S.BrandTitle>쉼표길</S.BrandTitle>
       </S.ArrivedHeader>
 
@@ -32,7 +33,7 @@ function Arrived({ destination, onFindNewRoute }: ArrivedProps) {
           arrived
           destinationCoords={destinationCoords}
           destinationName={destination.name}
-          height={280}
+          minHeight={380}
         />
       </S.MapSlot>
 

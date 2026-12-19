@@ -11,36 +11,37 @@ interface StyledButtonProps {
 
 const variantStyles: Record<ButtonVariant, ReturnType<typeof css>> = {
   primary: css`
-    border: 1px solid var(--color-bg-primary);
+    border: 2px solid var(--color-bg-primary);
     background-color: var(--color-bg-primary);
     color: var(--color-text-inverse);
 
     &:active:not(:disabled) {
+      border-color: var(--color-bg-primary-active);
       background-color: var(--color-bg-primary-active);
     }
   `,
   secondary: css`
-    border: 1px solid var(--color-border);
+    border: 2px solid var(--color-border);
     background-color: var(--color-bg-surface);
-    color: var(--color-text-primary);
+    color: var(--color-text-brand);
 
     &:active:not(:disabled) {
       background-color: var(--color-bg-subtle);
     }
   `,
   subtle: css`
-    border: 1px solid var(--color-border);
-    background-color: var(--color-bg-muted);
-    color: var(--color-text-primary);
+    border: 1.5px solid var(--color-border-soft);
+    background-color: var(--color-bg-subtle);
+    color: var(--color-text-brand);
 
     &:active:not(:disabled) {
-      background-color: var(--color-bg-placeholder);
+      background-color: var(--color-bg-muted);
     }
   `,
   ghost: css`
-    border: 1px solid transparent;
+    border: 1.5px solid transparent;
     background-color: transparent;
-    color: var(--color-text-secondary);
+    color: var(--color-text-brand);
 
     &:active:not(:disabled) {
       background-color: var(--color-bg-subtle);
@@ -50,19 +51,19 @@ const variantStyles: Record<ButtonVariant, ReturnType<typeof css>> = {
 
 const sizeStyles: Record<ButtonSize, ReturnType<typeof css>> = {
   sm: css`
-    min-height: 36px;
-    padding: 6px 14px;
+    min-height: 40px;
+    padding: 8px 14px;
     font-size: var(--font-size-sm);
   `,
   md: css`
-    min-height: 48px;
+    min-height: 50px;
     padding: 12px 18px;
-    font-size: 16px;
+    font-size: 17px;
   `,
   lg: css`
     min-height: var(--button-height-lg);
     padding: 14px 20px;
-    font-size: var(--font-size-md);
+    font-size: 20px;
   `,
 };
 
@@ -72,11 +73,15 @@ export const StyledButton = styled.button<StyledButtonProps>`
   justify-content: center;
   gap: 8px;
   width: ${({ $fullWidth }) => ($fullWidth ? '100%' : 'auto')};
+  border-radius: var(--radius-md);
   font-weight: 700;
   line-height: 1.25;
   text-align: center;
   cursor: pointer;
-  transition: background-color 0.12s ease, opacity 0.12s ease;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    opacity 0.14s ease;
 
   ${({ $variant }) => variantStyles[$variant]}
   ${({ $size }) => sizeStyles[$size]}

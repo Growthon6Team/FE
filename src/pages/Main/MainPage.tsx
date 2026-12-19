@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { CheckMarkIcon } from '../../components/common/BrandIcons';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useRecentStore } from '../../store/useRecentStore';
 import { useRouteStore } from '../../store/useRouteStore';
@@ -157,6 +158,7 @@ function MainPage({
   return (
     <S.Container>
       <S.Header>
+        <S.LogoMark src={`${import.meta.env.BASE_URL}Glowthon6logo.png`} alt="" aria-hidden="true" />
         <S.AppTitle>쉼표길</S.AppTitle>
       </S.Header>
 
@@ -179,13 +181,17 @@ function MainPage({
       </S.OriginCard>
 
       <S.Section>
-        <S.SectionTitle>어디로 가실까요?</S.SectionTitle>
+        <S.SectionTitle>어디로 가시나요?</S.SectionTitle>
         <S.InputMethodGrid>
           <S.PhotoInputButton type="button" onClick={handlePhotoInput}>
-            사진 입력
+            <S.MethodTitle>사진 입력</S.MethodTitle>
+            <S.SelectedPill>
+              <CheckMarkIcon size={14} />
+              선택됨
+            </S.SelectedPill>
           </S.PhotoInputButton>
           <S.DirectInputButton type="button" onClick={handleDirectInput}>
-            직접 입력
+            <S.MethodTitle>직접 입력</S.MethodTitle>
           </S.DirectInputButton>
         </S.InputMethodGrid>
       </S.Section>

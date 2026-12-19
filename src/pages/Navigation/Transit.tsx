@@ -1,4 +1,5 @@
 import { memo, useDeferredValue, useMemo } from 'react';
+import { ShelterCommaIcon } from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
 import MapView from '../../components/map/MapView';
 import type { Coordinates, Place } from '../../types/place';
@@ -13,7 +14,6 @@ interface TransitProps {
   shelters?: ShelterSpot[];
   liveShelter?: ShelterSpot | null;
   onNextStep: () => void;
-  onSimulateGpsLost: () => void;
 }
 
 function Transit({
@@ -24,7 +24,6 @@ function Transit({
   shelters,
   liveShelter,
   onNextStep,
-  onSimulateGpsLost,
 }: TransitProps) {
   const buttonLabel =
     step.actionLabel ||
@@ -34,7 +33,9 @@ function Transit({
         ? '내렸어요'
         : '정류장에 도착했어요');
 
-  const deferredShelter = useDeferredValue(liveShelter ?? step.shelterNearby ?? null);
+  const activeShelter = liveShelter ?? step.shelterNearby ?? null;
+  const hasShelter = Boolean(activeShelter);
+  const deferredShelter = useDeferredValue(activeShelter);
   const deferredBusStopLabel = useDeferredValue(
     step.stopName ?? (step.busNumber ? `${step.busNumber}번 정류장` : undefined),
   );
@@ -51,7 +52,7 @@ function Transit({
         <S.SubText>{step.subText}</S.SubText>
       </S.InstructionBanner>
 
-      <S.MapSlot>
+      <S.MapSlot $compact={hasShelter}>
         <MapView
           mode="transit"
           originCoords={originCoords}
@@ -61,25 +62,27 @@ function Transit({
           shelters={shelters}
           shelter={deferredShelter}
           busStopLabel={deferredBusStopLabel}
+          minHeight={hasShelter ? 290 : 420}
         />
       </S.MapSlot>
 
-      <S.InfoCard>
-        <S.CardLabel>{step.cardLabel}</S.CardLabel>
-        <S.CardTitle>{step.cardTitle}</S.CardTitle>
-        <S.CardSubText>{step.cardSubText}</S.CardSubText>
-      </S.InfoCard>
+      {hasShelter && (
+        <S.InfoCard $highlight>
+          <ShelterCommaIcon size={50} withBorder />
+          <S.InfoCardBody>
+            <S.CardLabel>쉼터 50m 이내 접근 알림</S.CardLabel>
+            <S.CardTitle>
+              {activeShelter?.name} · {activeShelter?.distanceMeters}m
+            </S.CardTitle>
+            <S.CardSubText>{step.cardSubText}</S.CardSubText>
+          </S.InfoCardBody>
+        </S.InfoCard>
+      )}
 
       <S.BottomActions>
         <Button variant="primary" fullWidth onClick={onNextStep}>
           {buttonLabel}
         </Button>
-
-        <S.SimulationBar aria-label="안내 상태 테스트">
-          <S.SimButton type="button" onClick={onSimulateGpsLost}>
-            위치 끊김 테스트
-          </S.SimButton>
-        </S.SimulationBar>
       </S.BottomActions>
     </>
   );

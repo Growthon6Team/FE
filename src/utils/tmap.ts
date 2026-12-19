@@ -18,6 +18,7 @@ export interface TmapMapInstance {
     bounds: TmapLatLngBoundsInstance,
     margin?: number | { left: number; top: number; right: number; bottom: number },
   ): void;
+  resize?(width?: number | string, height?: number | string): void;
   destroy(): void;
 }
 

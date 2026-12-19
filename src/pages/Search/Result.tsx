@@ -1,4 +1,5 @@
 import { memo, useDeferredValue } from 'react';
+import { CheckMarkIcon } from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
 import type { Place, SearchTargetType } from '../../types/place';
 import * as S from './SearchPage.styles';
@@ -39,22 +40,24 @@ function Result({
             <S.SmallLabel>출발지</S.SmallLabel>
             <S.SummaryValue>{originName}</S.SummaryValue>
           </S.SummaryInfo>
-          <Button variant="secondary" size="sm" onClick={onChangeOrigin}>
+          <S.InlineOutlineButton type="button" onClick={onChangeOrigin}>
             변경
-          </Button>
+          </S.InlineOutlineButton>
         </S.SummaryRow>
       )}
 
       <S.FieldBlock>
-        <S.SmallLabel>{isOrigin ? '출발지' : '목적지'}</S.SmallLabel>
-        <S.StaticQueryBox>
-          <S.QueryText>{query}</S.QueryText>
+        <S.FieldLabel as="span">{isOrigin ? '출발지' : '목적지'}</S.FieldLabel>
+        <S.InputRow>
+          <S.StaticQueryBox>
+            <S.QueryText>{query}</S.QueryText>
+          </S.StaticQueryBox>
           {!isSingle && (
-            <Button variant="secondary" size="sm" onClick={onEditQuery}>
+            <S.SideActionButton type="button" onClick={onEditQuery}>
               수정
-            </Button>
+            </S.SideActionButton>
           )}
-        </S.StaticQueryBox>
+        </S.InputRow>
       </S.FieldBlock>
 
       {isSingle && singlePlace ? (
@@ -63,13 +66,20 @@ function Result({
             {isOrigin ? '여기서 출발할까요?' : '이 장소가 맞나요?'}
           </S.PromptHeading>
 
-          <S.CandidateCard as="div" $selected>
+          <S.ConfirmCard>
             <S.CandidateName>{singlePlace.name}</S.CandidateName>
-            <S.CandidateAddress>{singlePlace.address}</S.CandidateAddress>
-            <S.CandidateBadge $selected>
-              {isOrigin ? '선택한 출발지를 확인해 주세요' : '입력한 이름과 주소를 확인해요'}
-            </S.CandidateBadge>
-          </S.CandidateCard>
+            <S.CandidateAddress>
+              {isOrigin ? (
+                singlePlace.address
+              ) : (
+                <>
+                  {singlePlace.address} ·
+                  <br />
+                  입력한 이름과 주소를 확인해요
+                </>
+              )}
+            </S.CandidateAddress>
+          </S.ConfirmCard>
 
           <S.BottomActions>
             <Button variant="secondary" fullWidth onClick={onEditQuery}>
@@ -83,7 +93,7 @@ function Result({
       ) : (
         <>
           <S.PromptHeading>
-            {isOrigin ? '어느 장소에서 출발할까요?' : '어느 장소로 가실까요?'}
+            {isOrigin ? '어느 장소에서 출발할까요?' : '어느 장소로 가시나요?'}
           </S.PromptHeading>
 
           <S.CandidateList>
@@ -97,11 +107,14 @@ function Result({
                   onClick={() => onSelectPlace(place.id)}
                   aria-pressed={selected}
                 >
+                  {selected && (
+                    <S.SelectedBadge>
+                      <CheckMarkIcon size={14} />
+                      선택됨
+                    </S.SelectedBadge>
+                  )}
                   <S.CandidateName>{place.name}</S.CandidateName>
                   <S.CandidateAddress>{place.address}</S.CandidateAddress>
-                  <S.CandidateBadge $selected={selected}>
-                    {selected ? '선택됨' : '이 장소 선택'}
-                  </S.CandidateBadge>
                 </S.CandidateCard>
               );
             })}

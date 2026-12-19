@@ -1,6 +1,11 @@
 import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransition } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchRoutes } from '../../api/routeApi';
+import {
+  AlertCircleIcon,
+  CheckMarkIcon,
+  LoadingProgressBar,
+} from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
 import { useNavigationStore } from '../../store/useNavigationStore';
 import { useRouteStore } from '../../store/useRouteStore';
@@ -36,7 +41,7 @@ function RouteSelect() {
   const startGuidance = useNavigationStore((state) => state.startGuidance);
 
   const [fetchStatus, setFetchStatus] = useState<RouteFetchStatus>('loading');
-  const [emptyMessage, setEmptyMessage] = useState<string>('목적지를 바꿔서 다시 검색해 주세요.');
+  const [emptyMessage, setEmptyMessage] = useState<string>('목적지를 바꿔서 다시 검색해 주세요');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const abortRef = useRef<AbortController | null>(null);
 
@@ -51,7 +56,7 @@ function RouteSelect() {
       abortRef.current = controller;
 
       setFetchStatus('loading');
-      setEmptyMessage('목적지를 바꿔서 다시 검색해 주세요.');
+      setEmptyMessage('목적지를 바꿔서 다시 검색해 주세요');
       setErrorMessage('');
 
       try {
@@ -89,7 +94,7 @@ function RouteSelect() {
           return;
         }
 
-        setErrorMessage('인터넷 연결을 확인해 주세요.');
+        setErrorMessage('인터넷 연결을 확인해 주세요');
         setFetchStatus('error');
       }
     },
@@ -158,16 +163,17 @@ function RouteSelect() {
         </S.TopBar>
 
         <S.CenterErrorPanel>
+          <AlertCircleIcon size={80} />
           <S.StatusTitle>선택된 목적지가 없어요</S.StatusTitle>
-          <S.StatusDesc>먼저 목적지를 입력해 주세요.</S.StatusDesc>
+          <S.StatusDesc>먼저 목적지를 입력해 주세요</S.StatusDesc>
         </S.CenterErrorPanel>
 
         <S.BottomActions>
-          <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
-            목적지 입력하기
-          </Button>
           <Button variant="secondary" fullWidth onClick={handleGoHome}>
             홈으로 가기
+          </Button>
+          <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
+            목적지 입력하기
           </Button>
         </S.BottomActions>
       </S.Container>
@@ -212,11 +218,12 @@ function RouteSelect() {
       {fetchStatus === 'loading' && (
         <>
           <S.StatusPanel role="status" aria-live="polite">
+            <LoadingProgressBar />
             <S.StatusTitle>길을 찾고 있어요</S.StatusTitle>
-            <S.StatusDesc>추천 기준에 맞춰 걷기 편한 길을 찾아요.</S.StatusDesc>
+            <S.StatusDesc>추천 기준에 맞춰 찾아요</S.StatusDesc>
           </S.StatusPanel>
           <S.BottomActions>
-            <Button variant="primary" fullWidth onClick={handleCancelLoading}>
+            <Button variant="secondary" fullWidth onClick={handleCancelLoading}>
               검색 취소
             </Button>
           </S.BottomActions>
@@ -227,15 +234,16 @@ function RouteSelect() {
         <>
           {modeTabGrid}
           <S.CenterErrorPanel role="alert">
+            <AlertCircleIcon size={80} />
             <S.StatusTitle>경로를 찾지 못했어요</S.StatusTitle>
             <S.StatusDesc>{emptyMessage}</S.StatusDesc>
           </S.CenterErrorPanel>
           <S.BottomActions>
-            <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
-              목적지 바꾸기
-            </Button>
             <Button variant="secondary" fullWidth onClick={handleGoHome}>
               홈으로 가기
+            </Button>
+            <Button variant="primary" fullWidth onClick={() => navigate('/search/destination')}>
+              목적지 바꾸기
             </Button>
           </S.BottomActions>
         </>
@@ -245,15 +253,16 @@ function RouteSelect() {
         <>
           {modeTabGrid}
           <S.CenterErrorPanel role="alert">
+            <AlertCircleIcon size={80} />
             <S.StatusTitle>경로를 찾지 못했어요</S.StatusTitle>
-            <S.StatusDesc>{errorMessage || '인터넷 연결을 확인해 주세요.'}</S.StatusDesc>
+            <S.StatusDesc>{errorMessage || '인터넷 연결을 확인해 주세요'}</S.StatusDesc>
           </S.CenterErrorPanel>
           <S.BottomActions>
-            <Button variant="primary" fullWidth onClick={() => void loadRoutes(transportMode)}>
-              다시 시도
-            </Button>
             <Button variant="secondary" fullWidth onClick={handleGoHome}>
               홈으로 가기
+            </Button>
+            <Button variant="primary" fullWidth onClick={() => void loadRoutes(transportMode)}>
+              다시 시도
             </Button>
           </S.BottomActions>
         </>
@@ -262,17 +271,11 @@ function RouteSelect() {
       {fetchStatus === 'success' && (
         <>
           <S.HeaderBlock>
-            <S.RouteHeading>
-              {isSingleRoute
-                ? '갈 수 있는 길을 찾았어요'
-                : `${withDirectionParticle(destination.name)} 가는 길`}
-            </S.RouteHeading>
+            <S.RouteHeading>{withDirectionParticle(destination.name)} 가는 길</S.RouteHeading>
             <S.RouteSubHeading>
-              {isSingleRoute
-                ? '찾은 길 1개를 보여드려요'
-                : transportMode === 'transit'
-                  ? '버스·지하철 + 걷기 편한 길'
-                  : '걷기 편한 길을 골라요'}
+              {transportMode === 'transit'
+                ? '버스·지하철 + 걷기 편한 길'
+                : '걷기 편한 길을 골라요'}
             </S.RouteSubHeading>
           </S.HeaderBlock>
 
@@ -281,7 +284,7 @@ function RouteSelect() {
           <S.RouteList>
             {deferredRoutes.map((route) => {
               const selected = route.id === selectedRouteId;
-              const prefix = isSingleRoute ? '추천 · ' : selected ? '선택됨 · ' : '';
+              const titleText = isSingleRoute ? `추천 ${route.title}` : route.title;
               return (
                 <S.RouteCard
                   key={route.id}
@@ -290,10 +293,13 @@ function RouteSelect() {
                   aria-pressed={selected}
                   onClick={() => selectRoute(route.id)}
                 >
-                  <S.RouteTag $selected={selected}>
-                    {prefix}
-                    {route.title}
-                  </S.RouteTag>
+                  {selected && (
+                    <S.SelectedBadge>
+                      <CheckMarkIcon size={14} />
+                      선택됨
+                    </S.SelectedBadge>
+                  )}
+                  <S.RouteTag>{titleText}</S.RouteTag>
                   <S.RouteMetric>{route.summary}</S.RouteMetric>
                   <S.RouteDescription>{route.description}</S.RouteDescription>
                 </S.RouteCard>

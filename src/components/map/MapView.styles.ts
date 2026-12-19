@@ -1,21 +1,28 @@
 import styled from 'styled-components';
 
-export const MapFrame = styled.div<{ $height: number }>`
+export const MapFrame = styled.div<{ $height?: number; $minHeight: number }>`
   position: relative;
   width: 100%;
-  height: ${({ $height }) => `${$height}px`};
-  border: 1px solid var(--color-border);
+  flex: ${({ $height }) => ($height ? '0 0 auto' : '1')};
+  height: ${({ $height }) => ($height ? `${$height}px` : '100%')};
+  min-height: ${({ $height, $minHeight }) => ($height ? `${$height}px` : `${$minHeight}px`)};
+  border: 1.5px solid var(--color-border-soft);
+  border-radius: var(--radius-md);
   background-color: #f4f5f2;
   overflow: hidden;
   user-select: none;
 `;
 
 export const TmapContainer = styled.div`
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
 `;
 
 export const MapSvg = styled.svg`
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -27,29 +34,30 @@ export const PinBadge = styled.div<{ $top: string; $left: string; $tone?: 'dark'
   left: ${({ $left }) => $left};
   transform: translate(-50%, -50%);
   padding: 5px 10px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 6px rgba(13, 42, 82, 0.16);
 
   ${({ $tone = 'light' }) => {
     if ($tone === 'dark') {
       return `
-        border: 1px solid #111111;
-        background-color: #222222;
+        border: 1.5px solid #0d2a52;
+        background-color: #194b8b;
         color: #ffffff;
       `;
     }
     if ($tone === 'shelter') {
       return `
-        border: 1.5px solid var(--color-shelter-border);
-        background-color: var(--color-shelter-bg);
-        color: var(--color-shelter-text);
+        border: 2px solid #194b8b;
+        background-color: #fccb6b;
+        color: #0d2a52;
       `;
     }
     return `
-      border: 1.5px solid #222222;
+      border: 1.5px solid #194b8b;
       background-color: #ffffff;
       color: #111111;
     `;
@@ -62,16 +70,17 @@ export const RecenterButton = styled.button`
   right: 10px;
   z-index: 10;
   padding: 6px 12px;
-  border: 1.5px solid #222222;
+  border: 1.5px solid #194b8b;
+  border-radius: var(--radius-sm);
   background-color: rgba(255, 255, 255, 0.94);
   font-size: 13px;
   font-weight: 700;
-  color: #111111;
+  color: #194b8b;
   cursor: pointer;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
 
   &:active {
-    background-color: #f2f2f2;
+    background-color: #eef4fc;
   }
 `;
 
@@ -158,11 +167,12 @@ export const ShelterLegendBadge = styled.div`
   bottom: 10px;
   z-index: 10;
   padding: 5px 10px;
-  border: 1.5px solid var(--color-shelter-border);
-  background-color: rgba(238, 247, 232, 0.95);
+  border: 2px solid #194b8b;
+  border-radius: var(--radius-sm);
+  background-color: rgba(252, 203, 107, 0.96);
   font-size: 12px;
-  font-weight: 700;
-  color: var(--color-shelter-text);
+  font-weight: 800;
+  color: #0d2a52;
 `;
 
 export const MapCaption = styled.span`
@@ -171,7 +181,8 @@ export const MapCaption = styled.span`
   bottom: 6px;
   z-index: 10;
   padding: 2px 6px;
-  background-color: rgba(255, 255, 255, 0.88);
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.9);
   font-size: 11px;
   font-weight: 600;
   color: var(--color-text-muted);

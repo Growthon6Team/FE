@@ -1,22 +1,25 @@
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
+import { AlertCircleIcon } from '../components/common/BrandIcons';
 import Button from '../components/common/Button';
 
 const Container = styled.main`
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
   gap: 14px;
   width: 100%;
   min-height: 100dvh;
   padding: 24px var(--page-padding-x) 40px;
   background-color: var(--color-bg-surface);
+  text-align: center;
 `;
 
 const Code = styled.span`
   font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-text-muted);
+  font-weight: 800;
+  color: var(--color-text-brand);
 `;
 
 const Title = styled.h1`
@@ -27,6 +30,7 @@ const Title = styled.h1`
 
 const Description = styled.p`
   font-size: var(--font-size-md);
+  font-weight: 600;
   color: var(--color-text-secondary);
   line-height: 1.5;
   margin-bottom: 16px;
@@ -37,6 +41,7 @@ function NotFoundPage() {
 
   return (
     <Container>
+      <AlertCircleIcon size={76} />
       <Code>404</Code>
       <Title>페이지를 찾을 수 없어요</Title>
       <Description>

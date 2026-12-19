@@ -28,29 +28,29 @@ function Destination({
           <S.SmallLabel>출발지</S.SmallLabel>
           <S.SummaryValue>{originName}</S.SummaryValue>
         </S.SummaryInfo>
-        <Button variant="secondary" size="sm" onClick={onChangeOrigin}>
+        <S.InlineOutlineButton type="button" onClick={onChangeOrigin}>
           변경
-        </Button>
+        </S.InlineOutlineButton>
       </S.SummaryRow>
 
       <form onSubmit={onSubmit}>
         <S.FieldBlock>
           <S.FieldLabel htmlFor="destination-search-input">목적지</S.FieldLabel>
-          <S.InputBox>
-            <S.TextInput
-              id="destination-search-input"
-              type="text"
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              placeholder="예: 서울시청"
-              autoFocus
-            />
-            {query && (
-              <Button variant="secondary" size="sm" onClick={onClear}>
-                지우기
-              </Button>
-            )}
-          </S.InputBox>
+          <S.InputRow>
+            <S.InputBox>
+              <S.TextInput
+                id="destination-search-input"
+                type="text"
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                placeholder="예: 서울시청"
+                autoFocus
+              />
+            </S.InputBox>
+            <S.SideActionButton type="button" onClick={onClear} disabled={!query}>
+              지우기
+            </S.SideActionButton>
+          </S.InputRow>
         </S.FieldBlock>
 
         <S.HelperText>이름이나 주소를 입력해요</S.HelperText>

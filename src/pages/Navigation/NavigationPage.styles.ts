@@ -5,28 +5,31 @@ export const Container = styled.main`
   flex-direction: column;
   width: 100%;
   min-height: 100dvh;
-  padding: 20px var(--page-padding-x) 28px;
+  padding: 16px var(--page-padding-x) 20px;
   background-color: var(--color-bg-surface);
 `;
 
 export const TopBar = styled.header`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
 `;
 
 export const TopButton = styled.button<{ $active?: boolean }>`
-  min-height: 40px;
-  padding: 8px 16px;
-  border: 1px solid
-    ${({ $active }) => ($active ? 'var(--color-border-strong)' : 'var(--color-border)')};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
   background-color: ${({ $active }) =>
-    $active ? 'var(--color-bg-subtle)' : 'var(--color-bg-surface)'};
-  font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-text-primary);
+    $active ? 'var(--color-bg-surface)' : 'var(--color-bg-subtle)'};
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--color-text-brand);
   cursor: pointer;
 
   &:active {
@@ -38,109 +41,146 @@ export const InstructionBanner = styled.section`
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 16px 18px;
-  border: 1px solid var(--color-border);
-  background-color: var(--color-bg-subtle);
-  margin-bottom: 14px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background-color: var(--color-bg-primary);
+  margin-bottom: 12px;
+  flex-shrink: 0;
 `;
 
 export const Headline = styled.h1`
-  font-size: var(--font-size-2xl);
+  font-size: 31px;
   font-weight: 800;
   line-height: 1.25;
-  color: var(--color-text-primary);
+  color: var(--color-text-inverse);
+  letter-spacing: -0.02em;
 `;
 
 export const InstructionText = styled.p`
-  font-size: var(--font-size-lg);
+  font-size: 22px;
   font-weight: 700;
-  color: var(--color-text-primary);
+  line-height: 1.35;
+  color: var(--color-text-inverse);
 `;
 
 export const SubText = styled.span`
   margin-top: 2px;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--color-text-secondary);
+  font-size: 16px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.92);
 `;
 
-export const MapSlot = styled.div`
-  margin-bottom: 14px;
+export const WarningBanner = styled.section`
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 18px;
+  border-radius: 12px;
+  background-color: var(--color-warning-bg);
+  margin-bottom: 16px;
+`;
+
+export const WarningTextGroup = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+`;
+
+export const WarningHeadline = styled.h1`
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--color-bg-splash);
+  letter-spacing: -0.02em;
+`;
+
+export const WarningSubText = styled.p`
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--color-bg-splash);
+`;
+
+export const MapSlot = styled.div<{ $compact?: boolean }>`
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: ${({ $compact }) => ($compact ? '290px' : '400px')};
+  margin-bottom: 12px;
 `;
 
 export const GpsLostPlaceholder = styled.div`
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: 1 1 auto;
   width: 100%;
-  height: 240px;
-  border: 1px solid var(--color-border);
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  margin-bottom: 14px;
+  min-height: 360px;
+  padding: 20px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-placeholder);
+  color: var(--color-text-secondary);
+  font-size: 17px;
+  font-weight: 700;
+  text-align: center;
+  margin-bottom: 12px;
+`;
+
+export const GpsPausedText = styled.p`
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--color-text-primary);
+  text-align: center;
+  margin: 2px 0 14px;
 `;
 
 export const InfoCard = styled.section<{ $highlight?: boolean }>`
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px 18px;
-  border: 1.5px solid
-    ${({ $highlight }) => ($highlight ? 'var(--color-shelter-border)' : 'var(--color-border)')};
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: ${({ $highlight }) =>
+    $highlight ? '4px solid var(--color-shelter-border)' : '2px solid var(--color-border-soft)'};
+  border-radius: 12px;
   background-color: ${({ $highlight }) =>
     $highlight ? 'var(--color-shelter-bg)' : 'var(--color-bg-subtle)'};
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+`;
+
+export const InfoCardBody = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 `;
 
 export const CardLabel = styled.span`
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  color: var(--color-text-secondary);
-`;
-
-export const CardTitle = styled.strong`
-  font-size: var(--font-size-lg);
+  font-size: 16px;
   font-weight: 800;
   color: var(--color-text-primary);
 `;
 
+export const CardTitle = styled.strong`
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--color-text-primary);
+  line-height: 1.3;
+`;
+
 export const CardSubText = styled.span`
-  font-size: var(--font-size-sm);
+  font-size: 16px;
+  font-weight: 700;
   color: var(--color-text-secondary);
+  line-height: 1.4;
 `;
 
 export const BottomActions = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: auto;
-`;
-
-export const SimulationBar = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--color-border-subtle);
-`;
-
-export const SimButton = styled.button`
-  flex: 1;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border-subtle);
-  background-color: var(--color-bg-surface);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-muted);
-  cursor: pointer;
-
-  &:active {
-    background-color: var(--color-bg-subtle);
-  }
+  flex-shrink: 0;
 `;
 
 export const ModalBackdrop = styled.div`
@@ -159,38 +199,53 @@ export const ModalCard = styled.div`
   flex-direction: column;
   gap: 10px;
   width: 100%;
-  max-width: 380px;
-  padding: 24px 20px;
-  border: 1px solid var(--color-border-strong);
+  max-width: 390px;
+  padding: 26px 22px;
+  border-radius: var(--radius-lg);
   background-color: var(--color-bg-surface);
+  box-shadow: 0 12px 32px rgba(13, 42, 82, 0.25);
 `;
 
 export const ModalTitle = styled.h2`
-  font-size: var(--font-size-xl);
+  font-size: 26px;
   font-weight: 800;
   color: var(--color-text-primary);
+  line-height: 1.3;
 `;
 
 export const ModalDesc = styled.p`
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--color-text-secondary);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.4;
 `;
 
 export const ModalNote = styled.p`
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
   margin-bottom: 10px;
 `;
 
 export const ArrivedHeader = styled.header`
-  margin-bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+`;
+
+export const LogoMark = styled.img`
+  width: 38px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
 `;
 
 export const BrandTitle = styled.span`
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 800;
   color: var(--color-text-primary);
+  letter-spacing: -0.02em;
 `;
 
 export const ArrivedBlock = styled.section`
@@ -201,18 +256,23 @@ export const ArrivedBlock = styled.section`
 `;
 
 export const ArrivedTitle = styled.h1`
-  font-size: var(--font-size-xl);
+  font-size: 26px;
   font-weight: 800;
   color: var(--color-text-primary);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
 `;
 
 export const ArrivedPlace = styled.strong`
-  font-size: var(--font-size-lg);
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 800;
   color: var(--color-text-primary);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
 `;
 
 export const ArrivedAddress = styled.span`
-  font-size: var(--font-size-sm);
+  font-size: 17px;
+  font-weight: 700;
   color: var(--color-text-secondary);
 `;

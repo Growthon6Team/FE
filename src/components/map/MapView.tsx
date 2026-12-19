@@ -24,6 +24,7 @@ interface MapViewProps {
   busStopLabel?: string;
   arrived?: boolean;
   height?: number;
+  minHeight?: number;
 }
 
 const DEFAULT_CENTER: Coordinates = {
@@ -65,9 +66,11 @@ function MapView({
   shelter,
   busStopLabel,
   arrived = false,
-  height = 240,
+  height,
+  minHeight = 360,
 }: MapViewProps) {
   const { tmapAppKey } = getAppEnv();
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<TmapMapInstance | null>(null);
   const overlaysRef = useRef<Array<TmapMarkerInstance | TmapPolylineInstance>>([]);
@@ -115,7 +118,7 @@ function MapView({
         const map = new Tmapv2.Map(containerRef.current, {
           center: new Tmapv2.LatLng(center.lat, center.lng),
           width: '100%',
-          height: `${height}px`,
+          height: height ? `${height}px` : '100%',
           zoom: initialZoom,
           zoomControl: false,
           scrollwheel: true,
@@ -154,6 +157,45 @@ function MapView({
       }
     };
   }, [arrived, height, tmapAppKey]);
+
+  // MapFrame 세로/가로 크기 변동 시 TMAP 캔버스도 100% 크기에 맞춰 갱신
+  useEffect(() => {
+    if (sdkState !== 'ready' || !frameRef.current || !mapRef.current) return;
+
+    const frame = frameRef.current;
+    let lastWidth = 0;
+    let lastHeight = 0;
+
+    const syncMapSize = () => {
+      if (!mapRef.current) return;
+      const nextWidth = Math.round(frame.clientWidth);
+      const nextHeight = Math.round(frame.clientHeight);
+      if (nextWidth <= 0 || nextHeight <= 0) return;
+      if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+
+      lastWidth = nextWidth;
+      lastHeight = nextHeight;
+      try {
+        mapRef.current.resize?.(nextWidth, nextHeight);
+        window.dispatchEvent(new Event('resize'));
+      } catch {
+        // 일부 SDK 버전에서 resize 인자 미지원 시 무시
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(syncMapSize);
+
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const observer = new ResizeObserver(syncMapSize);
+    observer.observe(frame);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [sdkState]);
 
   // 2) 경로 폴리라인 · 목적지 · 정류장 · 쉼터 마커 렌더링
   useEffect(() => {
@@ -445,7 +487,12 @@ function MapView({
   // 실제 TMAP 지도 모드 (초기화 중 또는 완료)
   if (sdkState !== 'fallback') {
     return (
-      <S.MapFrame $height={height} aria-label={`${destinationName} 실시간 TMAP 지도`}>
+      <S.MapFrame
+        ref={frameRef}
+        $height={height}
+        $minHeight={minHeight}
+        aria-label={`${destinationName} 실시간 TMAP 지도`}
+      >
         <S.TmapContainer ref={containerRef} />
 
         {SHOW_RECENTER_BUTTON && sdkState === 'ready' && (originCoords || destinationCoords) && (
@@ -472,7 +519,11 @@ function MapView({
   const svgScale = ratioToSvgZoom(zoomRatio);
 
   return (
-    <S.MapFrame $height={height} aria-label={`${destinationName} 경로 지도`}>
+    <S.MapFrame
+      $height={height}
+      $minHeight={minHeight}
+      aria-label={`${destinationName} 경로 지도`}
+    >
       <S.MapSvg
         viewBox="0 0 360 240"
         preserveAspectRatio="xMidYMid slice"
