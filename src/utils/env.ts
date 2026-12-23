@@ -7,6 +7,8 @@ export interface AppEnv {
   useMockApi: boolean;
   tmapAppKey: string;
   seoulOpenApiKey: string;
+  enableClovaTts: boolean;
+  ttsApiUrl: string;
 }
 
 export interface ClientEnvironment {
@@ -54,6 +56,11 @@ export function getAppEnv(): AppEnv {
   const tmapAppKey = (import.meta.env.VITE_TMAP_APP_KEY as string | undefined)?.trim() ?? '';
   const seoulOpenApiKey =
     (import.meta.env.VITE_SEOUL_OPEN_API_KEY as string | undefined)?.trim() ?? '';
+  const enableClovaTts =
+    ((import.meta.env.VITE_ENABLE_CLOVA_TTS as string | undefined)?.trim().toLowerCase() ?? '') ===
+    'true';
+  const ttsApiUrl =
+    (import.meta.env.VITE_TTS_API_URL as string | undefined)?.trim() || '/api/tts';
 
   const apiMode = resolveApiMode(rawMode, mockFlag, apiBaseUrl, tmapAppKey);
 
@@ -63,6 +70,8 @@ export function getAppEnv(): AppEnv {
     useMockApi: apiMode === 'mock',
     tmapAppKey,
     seoulOpenApiKey,
+    enableClovaTts,
+    ttsApiUrl,
   };
 }
 

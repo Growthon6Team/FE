@@ -1,24 +1,47 @@
-import { useCallback, useEffect, useMemo, useRef, useTransition } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  enrichSyntheticWalkLegs,
+  fetchRoutes,
+  fillMissingWalkLegPaths,
+} from '../../api/routeApi';
 import { AlertCircleIcon } from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
+import MapView, { type MapRerouteStatus } from '../../components/map/MapView';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useSound } from '../../hooks/useSound';
 import { useTTS } from '../../hooks/useTTS';
 import { useNavigationStore } from '../../store/useNavigationStore';
 import { useRouteStore } from '../../store/useRouteStore';
-import type { Coordinates } from '../../types/place';
-import type { ShelterSpot } from '../../types/route';
-import { haversineMeters } from '../../utils/location';
+import { isCanceledError } from '../../types/api';
+import type { Coordinates, Place } from '../../types/place';
+import type { RouteLegDto, ShelterSpot } from '../../types/route';
+import { haversineMeters, type GeoPosition } from '../../utils/location';
+import { logger } from '../../utils/logger';
+import { projectOntoRoute, resolveStepLegIndex } from '../../utils/routeGeometry';
 import Arrived from './Arrived';
 import * as S from './NavigationPage.styles';
 import StopGuide from './StopGuide';
-import Transit from './Transit';
-import Walk from './Walk';
+import { TransitFooter, TransitHeader } from './Transit';
+import { WalkFooter, WalkHeader } from './Walk';
 
 const SHELTER_ALERT_RADIUS_METERS = 50;
 const ARRIVAL_RADIUS_METERS = 25;
 const WAYPOINT_ADVANCE_RADIUS_METERS = 25;
+const OFF_ROUTE_THRESHOLD_METERS = 40;
+const IMMEDIATE_REROUTE_THRESHOLD_METERS = 80;
+const IMMEDIATE_REROUTE_MAX_ACCURACY_METERS = 60;
+const OFF_ROUTE_CONFIRM_SAMPLES = 2;
+const REROUTE_COOLDOWN_MS = 15000;
+const REROUTE_SUCCESS_BADGE_MS = 3500;
 
 function NavigationPage() {
   const navigate = useNavigate();
@@ -28,6 +51,7 @@ function NavigationPage() {
   const destination = useRouteStore((state) => state.destination);
   const routes = useRouteStore((state) => state.routes);
   const selectedRouteId = useRouteStore((state) => state.selectedRouteId);
+  const replaceRoutes = useRouteStore((state) => state.replaceRoutes);
   const resetOriginToCurrent = useRouteStore((state) => state.resetOriginToCurrent);
   const resetRouteSession = useRouteStore((state) => state.resetRouteSession);
 
@@ -41,13 +65,55 @@ function NavigationPage() {
   const notifiedShelterIds = useNavigationStore((state) => state.notifiedShelterIds);
   const showStopModal = useNavigationStore((state) => state.showStopModal);
   const nextStep = useNavigationStore((state) => state.nextStep);
+  const setStepIndex = useNavigationStore((state) => state.setStepIndex);
   const setStatus = useNavigationStore((state) => state.setStatus);
   const markShelterNotified = useNavigationStore((state) => state.markShelterNotified);
   const setShowStopModal = useNavigationStore((state) => state.setShowStopModal);
   const resetNavigation = useNavigationStore((state) => state.resetNavigation);
 
+  const [rerouteStatus, setRerouteStatus] = useState<MapRerouteStatus>('idle');
+  const [enrichedLegsState, setEnrichedLegsState] = useState<{
+    routeId: string;
+    legs: RouteLegDto[];
+  } | null>(null);
+
+  const baseLegs = useMemo(() => {
+    if (!selectedRoute?.legs) return undefined;
+    if (!destination) return selectedRoute.legs;
+    return fillMissingWalkLegPaths(selectedRoute.legs, origin, destination);
+  }, [destination, origin, selectedRoute]);
+
+  useEffect(() => {
+    if (!selectedRoute?.id || !baseLegs || baseLegs.length === 0) return;
+
+    const controller = new AbortController();
+    void enrichSyntheticWalkLegs(baseLegs, controller.signal).then((upgraded) => {
+      if (controller.signal.aborted || !upgraded) return;
+      setEnrichedLegsState({ routeId: selectedRoute.id, legs: upgraded });
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [baseLegs, selectedRoute?.id]);
+
+  const activeLegs = useMemo(
+    () =>
+      selectedRoute && enrichedLegsState?.routeId === selectedRoute.id
+        ? enrichedLegsState.legs
+        : baseLegs,
+    [baseLegs, enrichedLegsState, selectedRoute],
+  );
+
   const lastSpokenKeyRef = useRef<string | null>(null);
   const hasLiveGpsRef = useRef(false);
+  const routeGenerationRef = useRef(0);
+  const offRouteCountRef = useRef(0);
+  const lastEvaluatedGpsTsRef = useRef<number | null>(null);
+  const isReroutingRef = useRef(false);
+  const lastRerouteAttemptAtRef = useRef(0);
+  const rerouteAbortRef = useRef<AbortController | null>(null);
+  const rerouteBadgeTimerRef = useRef<number | null>(null);
 
   const { voiceEnabled, speak, stop: stopTTS, toggleVoice } = useTTS();
   const { notifyAlert } = useSound();
@@ -80,10 +146,128 @@ function NavigationPage() {
     [geoPosition, origin.lat, origin.lng],
   );
 
+  const routeProjection = useMemo(
+    () => (geoPosition ? projectOntoRoute(activeLegs, geoPosition) : null),
+    [activeLegs, geoPosition],
+  );
+
   const remainingDestMeters = useMemo<number | null>(() => {
     if (!geoPosition || !destination) return null;
+    if (routeProjection && routeProjection.distanceFromRouteMeters <= 80) {
+      return Math.round(routeProjection.remainingDistanceMeters);
+    }
     return Math.round(haversineMeters(geoPosition, destination));
-  }, [destination, geoPosition]);
+  }, [destination, geoPosition, routeProjection]);
+
+  const cancelPendingReroute = useCallback(() => {
+    rerouteAbortRef.current?.abort();
+    rerouteAbortRef.current = null;
+    isReroutingRef.current = false;
+    if (rerouteBadgeTimerRef.current !== null) {
+      window.clearTimeout(rerouteBadgeTimerRef.current);
+      rerouteBadgeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingReroute, [cancelPendingReroute]);
+
+  const triggerAutoReroute = useCallback(
+    async (gpsPos: GeoPosition) => {
+      if (!destination || !selectedRoute || isReroutingRef.current) return;
+
+      rerouteAbortRef.current?.abort();
+      const controller = new AbortController();
+      rerouteAbortRef.current = controller;
+      isReroutingRef.current = true;
+      lastRerouteAttemptAtRef.current = Date.now();
+      setRerouteStatus('rerouting');
+
+      if (rerouteBadgeTimerRef.current !== null) {
+        window.clearTimeout(rerouteBadgeTimerRef.current);
+        rerouteBadgeTimerRef.current = null;
+      }
+
+      const currentGpsOrigin: Place = {
+        id: 'current-location',
+        name: '현재 위치',
+        address: origin.isCurrentLocation ? origin.address : '현재 내 위치 기준',
+        lat: gpsPos.lat,
+        lng: gpsPos.lng,
+        isCurrentLocation: true,
+      };
+
+      logger.info('경로 이탈 감지: 현재 위치 기준으로 경로를 자동 재탐색합니다.', {
+        lat: gpsPos.lat,
+        lng: gpsPos.lng,
+        mode: selectedRoute.mode,
+      });
+
+      try {
+        const newRoutes = await fetchRoutes({
+          origin: currentGpsOrigin,
+          destination,
+          mode: selectedRoute.mode,
+          signal: controller.signal,
+          bypassCache: true,
+        });
+        if (controller.signal.aborted) return;
+
+        if (newRoutes.length === 0) {
+          setRerouteStatus('idle');
+          return;
+        }
+
+        const matchedRoute =
+          newRoutes.find((item) => item.tag === selectedRoute.tag) ?? newRoutes[0];
+
+        routeGenerationRef.current += 1;
+        offRouteCountRef.current = 0;
+
+        resetOriginToCurrent({
+          lat: gpsPos.lat,
+          lng: gpsPos.lng,
+          address: currentGpsOrigin.address,
+        });
+        replaceRoutes(newRoutes, matchedRoute.id);
+        setStepIndex(0);
+
+        const firstStep = matchedRoute.steps[0];
+        if (firstStep) {
+          lastSpokenKeyRef.current = `step:${routeGenerationRef.current}:${matchedRoute.id}:${firstStep.id}`;
+          speak(`경로를 벗어나 새로운 길로 다시 안내할게요. ${firstStep.instruction}`);
+        } else {
+          speak('경로를 벗어나 새로운 길로 다시 안내할게요.');
+        }
+
+        setRerouteStatus('rerouted');
+        rerouteBadgeTimerRef.current = window.setTimeout(() => {
+          setRerouteStatus('idle');
+          rerouteBadgeTimerRef.current = null;
+        }, REROUTE_SUCCESS_BADGE_MS);
+        logger.ok('자동 경로 재탐색 완료', { routeId: matchedRoute.id, title: matchedRoute.title });
+      } catch (err) {
+        if (!isCanceledError(err)) {
+          logger.warn('자동 경로 재탐색 실패 (기존 경로 유지)', err);
+          setRerouteStatus('idle');
+        }
+      } finally {
+        if (rerouteAbortRef.current === controller) {
+          isReroutingRef.current = false;
+          rerouteAbortRef.current = null;
+        }
+      }
+    },
+    [
+      destination,
+      origin.address,
+      origin.isCurrentLocation,
+      replaceRoutes,
+      resetOriginToCurrent,
+      selectedRoute,
+      setStepIndex,
+      speak,
+    ],
+  );
 
   const liveNearbyShelter = useMemo<ShelterSpot | null>(() => {
     if (!geoPosition || !selectedRoute?.shelters.length) return null;
@@ -116,16 +300,6 @@ function NavigationPage() {
 
     if (geoStatus === 'active' && geoPosition) {
       hasLiveGpsRef.current = true;
-      if (
-        origin.isCurrentLocation &&
-        haversineMeters({ lat: origin.lat, lng: origin.lng }, geoPosition) >= 5
-      ) {
-        resetOriginToCurrent({
-          lat: geoPosition.lat,
-          lng: geoPosition.lng,
-          address: origin.address,
-        });
-      }
 
       if (status === 'gps-lost') {
         setStatus('guiding');
@@ -137,8 +311,49 @@ function NavigationPage() {
         destination &&
         haversineMeters(geoPosition, destination) <= ARRIVAL_RADIUS_METERS
       ) {
+        cancelPendingReroute();
         setStatus('arrived');
         return;
+      }
+
+      // 도보 구간 경로 이탈 감지 -> 자동 재탐색 (대중교통 탑승 중에는 오탐 방지를 위해 제외)
+      const isWalkingGuidance =
+        currentStep &&
+        (currentStep.kind === 'walk' ||
+          currentStep.kind === 'final-walk' ||
+          currentStep.kind === 'to-stop' ||
+          currentStep.kind === 'transfer');
+
+      if (
+        status === 'guiding' &&
+        isWalkingGuidance &&
+        routeProjection &&
+        geoPosition.timestamp !== lastEvaluatedGpsTsRef.current
+      ) {
+        lastEvaluatedGpsTsRef.current = geoPosition.timestamp;
+        const accuracy = Number.isFinite(geoPosition.accuracy) ? geoPosition.accuracy : 0;
+        const offRouteThreshold = Math.max(OFF_ROUTE_THRESHOLD_METERS, accuracy * 0.85);
+        const distFromRoute = routeProjection.distanceFromRouteMeters;
+
+        if (distFromRoute > offRouteThreshold) {
+          offRouteCountRef.current += 1;
+          const isFarOffRoute =
+            distFromRoute >= IMMEDIATE_REROUTE_THRESHOLD_METERS &&
+            accuracy <= IMMEDIATE_REROUTE_MAX_ACCURACY_METERS;
+          const cooldownPassed =
+            Date.now() - lastRerouteAttemptAtRef.current >= REROUTE_COOLDOWN_MS;
+
+          if (
+            !isReroutingRef.current &&
+            cooldownPassed &&
+            (isFarOffRoute || offRouteCountRef.current >= OFF_ROUTE_CONFIRM_SAMPLES)
+          ) {
+            void triggerAutoReroute(geoPosition);
+            return;
+          }
+        } else {
+          offRouteCountRef.current = 0;
+        }
       }
 
       // 도보 구간에서 다음 경유지 25m 이내 접근 시 다음 단계로 자동 전환
@@ -163,6 +378,7 @@ function NavigationPage() {
       }
     }
   }, [
+    cancelPendingReroute,
     currentStep,
     currentStepIndex,
     destination,
@@ -173,16 +389,13 @@ function NavigationPage() {
     nextStep,
     notifiedShelterIds,
     notifyAlert,
-    origin.address,
-    origin.isCurrentLocation,
-    origin.lat,
-    origin.lng,
-    resetOriginToCurrent,
+    routeProjection,
     setStatus,
     shouldWatchGps,
     speak,
     status,
     steps.length,
+    triggerAutoReroute,
   ]);
 
   // 단계·상태가 실제로 바뀔 때만 1회 음성 안내 (GPS 주기적 갱신으로 반복 발화되지 않도록 분리)
@@ -197,7 +410,7 @@ function NavigationPage() {
       speakKey = 'gps-lost';
       message = '위치 확인이 어려워요. 위치 설정을 확인해 주세요.';
     } else if (status === 'guiding' && selectedRoute && currentStep) {
-      speakKey = `step:${selectedRoute.id}:${currentStep.id}`;
+      speakKey = `step:${routeGenerationRef.current}:${selectedRoute.id}:${currentStep.id}`;
       const hasDistanceInInstruction = /\d+\s*(m|km|미터|킬로)/i.test(currentStep.instruction);
       message =
         currentStep.kind === 'walk' && hasDistanceInInstruction
@@ -224,29 +437,48 @@ function NavigationPage() {
   }, [currentStep, markShelterNotified, notifiedShelterIds, notifyAlert, status]);
 
   const handleConfirmStop = useCallback(() => {
+    cancelPendingReroute();
     stopTTS();
     resetNavigation();
     resetRouteSession();
     startTransition(() => {
       navigate('/main', { replace: true });
     });
-  }, [navigate, resetNavigation, resetRouteSession, startTransition, stopTTS]);
+  }, [cancelPendingReroute, navigate, resetNavigation, resetRouteSession, startTransition, stopTTS]);
 
   const handleFindNewRoute = useCallback(() => {
+    cancelPendingReroute();
     stopTTS();
     resetNavigation();
     resetRouteSession();
     startTransition(() => {
       navigate('/main', { replace: true });
     });
-  }, [navigate, resetNavigation, resetRouteSession, startTransition, stopTTS]);
+  }, [cancelPendingReroute, navigate, resetNavigation, resetRouteSession, startTransition, stopTTS]);
 
   const handleReroute = useCallback(() => {
+    cancelPendingReroute();
     stopTTS();
+    if (geoPosition) {
+      resetOriginToCurrent({
+        lat: geoPosition.lat,
+        lng: geoPosition.lng,
+        address: origin.isCurrentLocation ? origin.address : '현재 내 위치 기준',
+      });
+    }
     startTransition(() => {
       navigate('/route-select');
     });
-  }, [navigate, startTransition, stopTTS]);
+  }, [
+    cancelPendingReroute,
+    geoPosition,
+    navigate,
+    origin.address,
+    origin.isCurrentLocation,
+    resetOriginToCurrent,
+    startTransition,
+    stopTTS,
+  ]);
 
   const handleAdvanceStep = useCallback(() => {
     nextStep(steps.length);
@@ -263,6 +495,17 @@ function NavigationPage() {
     startTracking();
     setStatus('guiding');
   };
+
+  const destinationCoords = useMemo<Coordinates | null>(
+    () => (destination ? { lat: destination.lat, lng: destination.lng } : null),
+    [destination],
+  );
+  const activeShelter = liveNearbyShelter ?? currentStep?.shelterNearby ?? null;
+  const deferredShelter = useDeferredValue(activeShelter);
+  const deferredBusStopLabel = useDeferredValue(
+    currentStep?.stopName ??
+      (currentStep?.busNumber ? `${currentStep.busNumber}번 정류장` : undefined),
+  );
 
   if (!destination || !selectedRoute || !currentStep) {
     return (
@@ -289,6 +532,9 @@ function NavigationPage() {
   }
 
   const isWalkStep = currentStep.kind === 'walk' || currentStep.kind === 'final-walk';
+  const hasActiveShelter = Boolean(activeShelter);
+  const activeLegIndex = resolveStepLegIndex(currentStep);
+  const visibleRerouteStatus: MapRerouteStatus = status === 'guiding' ? rerouteStatus : 'idle';
 
   return (
     <S.Container>
@@ -335,27 +581,47 @@ function NavigationPage() {
             </Button>
           </S.BottomActions>
         </>
-      ) : isWalkStep ? (
-        <Walk
-          step={currentStep}
-          originCoords={activePosition}
-          destination={destination}
-          legs={selectedRoute.legs}
-          shelters={selectedRoute.shelters}
-          liveShelter={liveNearbyShelter}
-          remainingDestMeters={remainingDestMeters}
-          onReroute={handleReroute}
-        />
       ) : (
-        <Transit
-          step={currentStep}
-          originCoords={activePosition}
-          destination={destination}
-          legs={selectedRoute.legs}
-          shelters={selectedRoute.shelters}
-          liveShelter={liveNearbyShelter}
-          onNextStep={handleAdvanceStep}
-        />
+        <>
+          {isWalkStep ? (
+            <WalkHeader step={currentStep} remainingDestMeters={remainingDestMeters} />
+          ) : (
+            <TransitHeader step={currentStep} />
+          )}
+
+          <S.MapSlot $compact={hasActiveShelter}>
+            <MapView
+              mode={isWalkStep ? 'walk' : 'transit'}
+              originCoords={activePosition}
+              destinationCoords={destinationCoords}
+              destinationName={destination.name}
+              legs={activeLegs}
+              activeLegIndex={activeLegIndex}
+              activeStepKind={currentStep.kind}
+              shelters={selectedRoute.shelters}
+              shelter={deferredShelter}
+              busStopLabel={isWalkStep ? undefined : deferredBusStopLabel}
+              rerouteStatus={visibleRerouteStatus}
+              minHeight={hasActiveShelter ? 290 : isWalkStep ? 400 : 420}
+            />
+          </S.MapSlot>
+
+          {isWalkStep ? (
+            <WalkFooter
+              step={currentStep}
+              liveShelter={liveNearbyShelter}
+              remainingDestMeters={remainingDestMeters}
+              onReroute={handleReroute}
+            />
+          ) : (
+            <TransitFooter
+              step={currentStep}
+              legs={activeLegs}
+              liveShelter={liveNearbyShelter}
+              onNextStep={handleAdvanceStep}
+            />
+          )}
+        </>
       )}
 
       {showStopModal && (

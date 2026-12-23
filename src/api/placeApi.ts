@@ -12,6 +12,37 @@ import { haversineMeters, roundCoordinate } from '../utils/location';
 const MAX_QUERY_LENGTH = 100;
 const MAX_RESULTS = 10;
 
+const CAPITAL_AREA_ADDRESS_PATTERN =
+  /^(?:서울(?:특별시|시)?|경기(?:도)?|인천(?:광역시|시)?)(?:\s|$)/;
+
+const NON_CAPITAL_AREA_ADDRESS_PATTERN =
+  /^(?:부산|대구|광주|대전|울산|세종|강원|충북|충청북도|충남|충청남도|전북|전라북도|전남|전라남도|경북|경상북도|경남|경상남도|제주)/;
+
+/**
+ * 수도권(서울·경기·인천) 지역 장소인지 판별합니다.
+ */
+export function isCapitalAreaPlace(place: Pick<Place, 'address' | 'lat' | 'lng'>): boolean {
+  const address = (place.address ?? '').trim();
+  if (address) {
+    if (CAPITAL_AREA_ADDRESS_PATTERN.test(address)) return true;
+    if (NON_CAPITAL_AREA_ADDRESS_PATTERN.test(address)) return false;
+  }
+
+  // 주소에 시/도 정보가 없는 예외 응답은 수도권 위경도 범위로 보조 판별
+  return (
+    Number.isFinite(place.lat) &&
+    Number.isFinite(place.lng) &&
+    place.lat >= 36.88 &&
+    place.lat <= 38.3 &&
+    place.lng >= 126.3 &&
+    place.lng <= 127.86
+  );
+}
+
+export function filterCapitalAreaPlaces(places: Place[]): Place[] {
+  return places.filter(isCapitalAreaPlace);
+}
+
 interface TmapPoiNewAddress {
   fullAddressRoad?: string;
 }
@@ -309,7 +340,8 @@ export async function searchPlaces(
   const { apiMode, tmapAppKey } = getAppEnv();
 
   if (apiMode === 'direct' && tmapAppKey) {
-    return searchPlacesWithTmap(trimmed, tmapAppKey, coords, signal);
+    const places = await searchPlacesWithTmap(trimmed, tmapAppKey, coords, signal);
+    return filterCapitalAreaPlaces(places);
   }
 
   if (apiMode === 'backend') {
@@ -321,7 +353,7 @@ export async function searchPlaces(
     });
 
     const candidates = Array.isArray(response.data?.candidates) ? response.data.candidates : [];
-    return candidates.map(mapPlaceCandidateDto);
+    return filterCapitalAreaPlaces(candidates.map(mapPlaceCandidateDto));
   }
 
   await delay(500, signal);
@@ -329,5 +361,5 @@ export async function searchPlaces(
   const mockResponse: PlaceSearchResponseDto = {
     candidates: findMockPlaceCandidates(trimmed, coords),
   };
-  return mockResponse.candidates.map(mapPlaceCandidateDto);
+  return filterCapitalAreaPlaces(mockResponse.candidates.map(mapPlaceCandidateDto));
 }

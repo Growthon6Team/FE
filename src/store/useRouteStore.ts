@@ -28,6 +28,7 @@ interface RouteState {
   setDestination: (destination: Place | null) => void;
   setTransportMode: (mode: TransportMode) => void;
   setRoutes: (routes: RouteOption[]) => void;
+  replaceRoutes: (routes: RouteOption[], preferredRouteId?: string | null) => void;
   selectRoute: (routeId: string | null) => void;
   getSelectedRoute: () => RouteOption | null;
   resetRouteSession: () => void;
@@ -69,6 +70,14 @@ export const useRouteStore = create<RouteState>()(
           routes,
           selectedRouteId: routes[0]?.id ?? null,
         }),
+      replaceRoutes: (routes, preferredRouteId) =>
+        set({
+          routes,
+          selectedRouteId:
+            (preferredRouteId && routes.some((r) => r.id === preferredRouteId)
+              ? preferredRouteId
+              : routes[0]?.id) ?? null,
+        }),
       selectRoute: (selectedRouteId) => set({ selectedRouteId }),
       getSelectedRoute: () => {
         const { routes, selectedRouteId } = get();
@@ -82,13 +91,19 @@ export const useRouteStore = create<RouteState>()(
     }),
     {
       name: 'shimpyo-route-session',
-      partialize: (state) => ({
-        origin: state.origin,
-        destination: state.destination,
-        transportMode: state.transportMode,
-        routes: state.routes,
-        selectedRouteId: state.selectedRouteId,
-      }),
+      partialize: (state) => {
+        const selected =
+          state.routes.find((route) => route.id === state.selectedRouteId) ??
+          state.routes[0] ??
+          null;
+        return {
+          origin: state.origin,
+          destination: state.destination,
+          transportMode: state.transportMode,
+          routes: selected ? [selected] : [],
+          selectedRouteId: selected?.id ?? null,
+        };
+      },
     },
   ),
 );

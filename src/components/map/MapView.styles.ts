@@ -68,20 +68,31 @@ export const RecenterButton = styled.button`
   position: absolute;
   top: 10px;
   right: 10px;
-  z-index: 10;
-  padding: 6px 12px;
-  border: 1.5px solid #194b8b;
-  border-radius: var(--radius-sm);
-  background-color: rgba(255, 255, 255, 0.94);
-  font-size: 13px;
-  font-weight: 700;
-  color: #194b8b;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid #194b8b;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.96);
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 8px rgba(13, 42, 82, 0.2);
+  transition: transform 0.1s ease, background-color 0.12s ease;
 
   &:active {
     background-color: #eef4fc;
+    transform: scale(0.95);
   }
+`;
+
+export const RecenterIcon = styled.img`
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  pointer-events: none;
 `;
 
 export const ZoomControlGroup = styled.div`
@@ -173,6 +184,27 @@ export const ShelterLegendBadge = styled.div`
   font-size: 12px;
   font-weight: 800;
   color: #0d2a52;
+`;
+
+export const RerouteStatusBadge = styled.div<{ $tone: 'rerouting' | 'rerouted' }>`
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  max-width: calc(100% - 24px);
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid ${({ $tone }) => ($tone === 'rerouted' ? '#1b7a3e' : '#194b8b')};
+  background-color: ${({ $tone }) =>
+    $tone === 'rerouted' ? 'rgba(27, 122, 62, 0.94)' : 'rgba(25, 75, 139, 0.94)'};
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(13, 42, 82, 0.24);
+  pointer-events: none;
 `;
 
 export const MapCaption = styled.span`

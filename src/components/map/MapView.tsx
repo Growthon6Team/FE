@@ -1,16 +1,39 @@
-import { memo, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { Coordinates } from '../../types/place';
-import type { RouteLegDto, ShelterSpot, TransportMode } from '../../types/route';
+import type {
+  NavigationStepKind,
+  RouteLegDto,
+  ShelterSpot,
+  TransportMode,
+} from '../../types/route';
 import { getAppEnv } from '../../utils/env';
+import { haversineMeters } from '../../utils/location';
 import { logger } from '../../utils/logger';
 import {
+  buildRouteSignature,
+  getIntermediateStops,
+  getMetersPerPixel,
+  sampleDirectionalChevrons,
+  splitLegsByPosition,
+} from '../../utils/routeGeometry';
+import {
+  DEFAULT_TRANSIT_COLOR,
+  WALK_ROUTE_COLOR,
+  resolveLegColor,
+} from '../../utils/transitColors';
+import {
   TMAP_MARKER_ICONS,
+  createIntermediateStopIcon,
+  createSubwayChevronIcon,
+  createTransitCheckpointIcon,
   waitForTmapV2,
   type TmapMapInstance,
   type TmapMarkerInstance,
   type TmapPolylineInstance,
 } from '../../utils/tmap';
 import * as S from './MapView.styles';
+
+export type MapRerouteStatus = 'idle' | 'rerouting' | 'rerouted';
 
 interface MapViewProps {
   mode?: TransportMode;
@@ -19,10 +42,13 @@ interface MapViewProps {
   destinationName?: string;
   originLabel?: string;
   legs?: RouteLegDto[];
+  activeLegIndex?: number;
+  activeStepKind?: NavigationStepKind;
   shelters?: ShelterSpot[];
   shelter?: ShelterSpot | null;
   busStopLabel?: string;
   arrived?: boolean;
+  rerouteStatus?: MapRerouteStatus;
   height?: number;
   minHeight?: number;
 }
@@ -32,9 +58,25 @@ const DEFAULT_CENTER: Coordinates = {
   lng: 126.9779451,
 };
 
-const SHOW_RECENTER_BUTTON = false;
+const ROUTE_COLOR_WALK = WALK_ROUTE_COLOR;
+const ROUTE_COLOR_TRANSIT = DEFAULT_TRANSIT_COLOR;
+const ROUTE_OUTLINE_COLOR = '#ffffff';
+const ROUTE_LINE_WEIGHT = 4;
+const SUBWAY_LINE_WEIGHT = 6;
+const ROUTE_PASSED_WEIGHT = 4;
+const ROUTE_PASSED_OPACITY = 0.16;
+const SUBWAY_CHEVRON_SPACING_PX = 40;
+const POLYLINE_REDRAW_MIN_MOVE_METERS = 3.5;
+const OFF_ROUTE_CONNECTOR_MIN_METERS = 12;
+const OFF_ROUTE_CONNECTOR_MAX_METERS = 250;
+
+const SHOW_RECENTER_BUTTON = true;
 const MIN_TMAP_ZOOM = 10;
 const MAX_TMAP_ZOOM = 19;
+const MIN_FIT_BOUNDS_ZOOM = 11;
+const MAX_FIT_BOUNDS_ZOOM = 17;
+const ARRIVED_DEFAULT_ZOOM = 16;
+const DEGENERATE_BOUNDS_SPAN_DEG = 0.00035;
 const MIN_SVG_ZOOM = 0.8;
 const MAX_SVG_ZOOM = 2.0;
 const TRACK_DOT_COUNT = 6;
@@ -62,10 +104,13 @@ function MapView({
   destinationName = '목적지',
   originLabel = '현재 위치',
   legs,
+  activeLegIndex = 0,
+  activeStepKind,
   shelters,
   shelter,
   busStopLabel,
   arrived = false,
+  rerouteStatus = 'idle',
   height,
   minHeight = 360,
 }: MapViewProps) {
@@ -73,17 +118,34 @@ function MapView({
   const frameRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<TmapMapInstance | null>(null);
-  const overlaysRef = useRef<Array<TmapMarkerInstance | TmapPolylineInstance>>([]);
+  const staticOverlaysRef = useRef<Array<TmapMarkerInstance | TmapPolylineInstance>>([]);
+  const checkpointMarkersRef = useRef<TmapMarkerInstance[]>([]);
+  const routePolylinesRef = useRef<TmapPolylineInstance[]>([]);
+  const chevronMarkersRef = useRef<TmapMarkerInstance[]>([]);
   const currentMarkerRef = useRef<TmapMarkerInstance | null>(null);
+  const lastFittedRouteSigRef = useRef<string | null>(null);
+  const lastPolylineRenderRef = useRef<{
+    routeSig: string;
+    activeLegIndex: number;
+    lat: number | null;
+    lng: number | null;
+  } | null>(null);
+  const lastPassedMetersRef = useRef<number | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const isDraggingRef = useRef(false);
-  const lastAppliedTmapZoomRef = useRef<number>(arrived ? 17 : 16);
+  const lastAppliedTmapZoomRef = useRef<number>(arrived ? ARRIVED_DEFAULT_ZOOM : 16);
+
+  const routeSignature = useMemo(
+    () => buildRouteSignature(legs, destinationCoords),
+    [destinationCoords, legs],
+  );
 
   const [sdkState, setSdkState] = useState<'idle' | 'ready' | 'fallback'>(() =>
     tmapAppKey ? 'idle' : 'fallback',
   );
+  const [tmapZoom, setTmapZoom] = useState<number>(() => (arrived ? ARRIVED_DEFAULT_ZOOM : 16));
   const [zoomRatio, setZoomRatio] = useState<number>(() =>
-    tmapAppKey ? tmapZoomToRatio(arrived ? 17 : 16) : 0.2,
+    tmapAppKey ? tmapZoomToRatio(arrived ? ARRIVED_DEFAULT_ZOOM : 16) : 0.2,
   );
   const [isDragging, setIsDragging] = useState(false);
 
@@ -92,6 +154,7 @@ function MapView({
       ? (destinationCoords ?? originCoords ?? DEFAULT_CENTER)
       : (originCoords ?? destinationCoords ?? DEFAULT_CENTER),
   );
+  const initialHeightRef = useRef<number | undefined>(height);
   const originCoordsRef = useRef<Coordinates | null | undefined>(originCoords);
 
   useEffect(() => {
@@ -103,6 +166,7 @@ function MapView({
     if (!tmapAppKey) return;
 
     let cancelled = false;
+    let dragRedrawRafId: number | null = null;
 
     void waitForTmapV2(4000).then((Tmapv2) => {
       if (cancelled) return;
@@ -114,27 +178,50 @@ function MapView({
 
       try {
         const center = initialCenterRef.current;
-        const initialZoom = arrived ? 17 : 16;
+        const initialZoom = arrived ? ARRIVED_DEFAULT_ZOOM : 16;
         const map = new Tmapv2.Map(containerRef.current, {
           center: new Tmapv2.LatLng(center.lat, center.lng),
           width: '100%',
-          height: height ? `${height}px` : '100%',
+          height: initialHeightRef.current ? `${initialHeightRef.current}px` : '100%',
           zoom: initialZoom,
           zoomControl: false,
           scrollwheel: true,
         });
         mapRef.current = map;
         lastAppliedTmapZoomRef.current = initialZoom;
+        setTmapZoom(initialZoom);
         setZoomRatio(tmapZoomToRatio(initialZoom));
 
+        // TMAP MapShapeLayer는 드래그 도중 캔버스를 이동만 하고 reDraw()를 호출하지 않아 화면 밖 선이 빈칸으로 보임.
+        // 드래그·이동 프레임마다 공개 메서드 setVisible(true)로 TMAP 내부 더블버퍼 reDraw()를 호출하면
+        // 폴리라인을 재생성하지 않고 전체 경로를 지도 화면 영역(overflow: hidden)에 맞춰 60fps로 매끄럽게 유지합니다.
+        const scheduleShapeCanvasRedraw = () => {
+          if (dragRedrawRafId !== null) return;
+          dragRedrawRafId = window.requestAnimationFrame(() => {
+            dragRedrawRafId = null;
+            const anchorLine = routePolylinesRef.current[0];
+            anchorLine?.setVisible?.(true);
+          });
+        };
+
         map.addListener?.('zoom_changed', () => {
-          if (isDraggingRef.current) return;
           const currentZoom = map.getZoom?.();
           if (typeof currentZoom === 'number') {
             lastAppliedTmapZoomRef.current = currentZoom;
-            setZoomRatio(tmapZoomToRatio(currentZoom));
+            setTmapZoom(currentZoom);
+            if (!isDraggingRef.current) {
+              setZoomRatio(tmapZoomToRatio(currentZoom));
+            }
           }
+          scheduleShapeCanvasRedraw();
         });
+
+        map.addListener?.('drag', scheduleShapeCanvasRedraw);
+        map.addListener?.('touchmove', scheduleShapeCanvasRedraw);
+        map.addListener?.('center_changed', scheduleShapeCanvasRedraw);
+        map.addListener?.('bounds_changed', scheduleShapeCanvasRedraw);
+        map.addListener?.('dragend', scheduleShapeCanvasRedraw);
+        map.addListener?.('touchend', scheduleShapeCanvasRedraw);
 
         setSdkState('ready');
       } catch (err) {
@@ -145,8 +232,21 @@ function MapView({
 
     return () => {
       cancelled = true;
-      overlaysRef.current.forEach((overlay) => overlay.setMap(null));
-      overlaysRef.current = [];
+      if (dragRedrawRafId !== null) {
+        window.cancelAnimationFrame(dragRedrawRafId);
+        dragRedrawRafId = null;
+      }
+      staticOverlaysRef.current.forEach((overlay) => overlay.setMap(null));
+      staticOverlaysRef.current = [];
+      checkpointMarkersRef.current.forEach((marker) => marker.setMap(null));
+      checkpointMarkersRef.current = [];
+      routePolylinesRef.current.forEach((line) => line.setMap(null));
+      routePolylinesRef.current = [];
+      chevronMarkersRef.current.forEach((marker) => marker.setMap(null));
+      chevronMarkersRef.current = [];
+      lastFittedRouteSigRef.current = null;
+      lastPolylineRenderRef.current = null;
+      lastPassedMetersRef.current = null;
       if (currentMarkerRef.current) {
         currentMarkerRef.current.setMap(null);
         currentMarkerRef.current = null;
@@ -156,7 +256,48 @@ function MapView({
         mapRef.current = null;
       }
     };
-  }, [arrived, height, tmapAppKey]);
+  }, [arrived, tmapAppKey]);
+
+  // 마우스 휠 버튼(가운데 버튼) 클릭·우클릭 시 브라우저 오토스크롤 및 TMAP 드래그 고착 버그 방지
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+
+    const blockNonPrimaryMouseDown = (event: MouseEvent) => {
+      if (event.button === 1 || event.button === 2) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+      }
+    };
+
+    const blockMiddleAuxClick = (event: MouseEvent) => {
+      if (event.button === 1) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+      }
+    };
+
+    const handleWindowBlur = () => {
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        setIsDragging(false);
+      }
+    };
+
+    frame.addEventListener('mousedown', blockNonPrimaryMouseDown, true);
+    frame.addEventListener('pointerdown', blockNonPrimaryMouseDown, true);
+    frame.addEventListener('auxclick', blockMiddleAuxClick, true);
+    window.addEventListener('blur', handleWindowBlur);
+
+    return () => {
+      frame.removeEventListener('mousedown', blockNonPrimaryMouseDown, true);
+      frame.removeEventListener('pointerdown', blockNonPrimaryMouseDown, true);
+      frame.removeEventListener('auxclick', blockMiddleAuxClick, true);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [sdkState]);
 
   // MapFrame 세로/가로 크기 변동 시 TMAP 캔버스도 100% 크기에 맞춰 갱신
   useEffect(() => {
@@ -177,7 +318,6 @@ function MapView({
       lastHeight = nextHeight;
       try {
         mapRef.current.resize?.(nextWidth, nextHeight);
-        window.dispatchEvent(new Event('resize'));
       } catch {
         // 일부 SDK 버전에서 resize 인자 미지원 시 무시
       }
@@ -197,86 +337,21 @@ function MapView({
     };
   }, [sdkState]);
 
-  // 2) 경로 폴리라인 · 목적지 · 정류장 · 쉼터 마커 렌더링
+  // 2-a) 목적지 · 쉼터 정적 마커 렌더링 (단계 전환 시 불필요한 재생성 방지)
   useEffect(() => {
     if (sdkState !== 'ready' || !mapRef.current || !window.Tmapv2) return;
 
     const Tmapv2 = window.Tmapv2;
     const map = mapRef.current;
 
-    overlaysRef.current.forEach((overlay) => overlay.setMap(null));
-    overlaysRef.current = [];
+    staticOverlaysRef.current.forEach((overlay) => overlay.setMap(null));
+    staticOverlaysRef.current = [];
 
-    const bounds = new Tmapv2.LatLngBounds();
-    let hasBoundsPoint = false;
-    const addBound = (lat: number, lng: number) => {
-      bounds.extend(new Tmapv2.LatLng(lat, lng));
-      hasBoundsPoint = true;
-    };
-
-    if (!arrived && legs && legs.length > 0) {
-      legs.forEach((leg) => {
-        if (!leg.path || leg.path.length < 2) return;
-        const path = leg.path.map((pt) => {
-          addBound(pt.lat, pt.lng);
-          return new Tmapv2.LatLng(pt.lat, pt.lng);
-        });
-
-        const isTransitLeg = leg.legType === 'BUS' || leg.legType === 'SUBWAY';
-        const polyline = new Tmapv2.Polyline({
-          path,
-          strokeColor: isTransitLeg ? '#1f5fa8' : '#222222',
-          strokeWeight: isTransitLeg ? 7 : 6,
-          strokeOpacity: 0.92,
-          strokeStyle: isTransitLeg ? 'dash' : 'solid',
-          map,
-        });
-        overlaysRef.current.push(polyline);
-
-        if (isTransitLeg && leg.path.length > 0) {
-          const startPt = leg.path[0];
-          const stopMarker = new Tmapv2.Marker({
-            position: new Tmapv2.LatLng(startPt.lat, startPt.lng),
-            map,
-            icon: TMAP_MARKER_ICONS.stop,
-            iconSize: new Tmapv2.Size(20, 20),
-            title: leg.startStopName ?? leg.routeName ?? '정류장',
-          });
-          overlaysRef.current.push(stopMarker);
-        }
-      });
-    } else if (!arrived && originCoordsRef.current && destinationCoords) {
-      const startCoords = originCoordsRef.current;
-      addBound(startCoords.lat, startCoords.lng);
-      addBound(destinationCoords.lat, destinationCoords.lng);
-      const fallbackLine = new Tmapv2.Polyline({
-        path: [
-          new Tmapv2.LatLng(startCoords.lat, startCoords.lng),
-          new Tmapv2.LatLng(destinationCoords.lat, destinationCoords.lng),
-        ],
-        strokeColor: mode === 'transit' ? '#1f5fa8' : '#222222',
-        strokeWeight: 5,
-        strokeStyle: mode === 'transit' ? 'dash' : 'solid',
-        map,
-      });
-      overlaysRef.current.push(fallbackLine);
-    }
-
-    const shelterList: ShelterSpot[] = [];
     const seenShelterIds = new Set<string>();
-    (shelters ?? []).forEach((item) => {
-      if (!seenShelterIds.has(item.id)) {
-        seenShelterIds.add(item.id);
-        shelterList.push(item);
-      }
-    });
-    if (shelter && !seenShelterIds.has(shelter.id)) {
-      shelterList.push(shelter);
-    }
-
     if (!arrived) {
-      shelterList.forEach((spot) => {
-        addBound(spot.lat, spot.lng);
+      (shelters ?? []).forEach((spot) => {
+        if (seenShelterIds.has(spot.id)) return;
+        seenShelterIds.add(spot.id);
         const shelterMarker = new Tmapv2.Marker({
           position: new Tmapv2.LatLng(spot.lat, spot.lng),
           map,
@@ -284,12 +359,11 @@ function MapView({
           iconSize: new Tmapv2.Size(24, 24),
           title: `${spot.name} (${spot.distanceMeters}m)`,
         });
-        overlaysRef.current.push(shelterMarker);
+        staticOverlaysRef.current.push(shelterMarker);
       });
     }
 
     if (destinationCoords) {
-      addBound(destinationCoords.lat, destinationCoords.lng);
       const destMarker = new Tmapv2.Marker({
         position: new Tmapv2.LatLng(destinationCoords.lat, destinationCoords.lng),
         map,
@@ -297,21 +371,104 @@ function MapView({
         iconSize: new Tmapv2.Size(30, 36),
         title: destinationName,
       });
-      overlaysRef.current.push(destMarker);
+      staticOverlaysRef.current.push(destMarker);
     }
+  }, [arrived, destinationCoords, destinationName, sdkState, shelters]);
+
+  // 2-b) 최초 로드, 재탐색, 또는 단계(leg) 전환 시 남은 경로가 잘 보이도록 카메라 범위(fitBounds) 조정
+  useEffect(() => {
+    if (sdkState !== 'ready' || !mapRef.current || !window.Tmapv2) return;
+
+    const Tmapv2 = window.Tmapv2;
+    const map = mapRef.current;
+    const safeActiveLegIndex = Math.max(0, activeLegIndex);
+    const fitKey = arrived ? `arrived:${routeSignature}` : `${routeSignature}::leg:${safeActiveLegIndex}`;
+    if (lastFittedRouteSigRef.current === fitKey) return;
+    lastFittedRouteSigRef.current = fitKey;
 
     let rafId: number | null = null;
     if (arrived && destinationCoords) {
       map.setCenter(new Tmapv2.LatLng(destinationCoords.lat, destinationCoords.lng));
-      map.setZoom(17);
-      lastAppliedTmapZoomRef.current = 17;
-      rafId = window.requestAnimationFrame(() => setZoomRatio(tmapZoomToRatio(17)));
-    } else if (hasBoundsPoint) {
-      map.fitBounds(bounds, { top: 36, right: 36, bottom: 36, left: 36 });
-      const fittedZoom = map.getZoom?.();
-      if (typeof fittedZoom === 'number') {
-        lastAppliedTmapZoomRef.current = fittedZoom;
-        rafId = window.requestAnimationFrame(() => setZoomRatio(tmapZoomToRatio(fittedZoom)));
+      map.setZoom(ARRIVED_DEFAULT_ZOOM);
+      lastAppliedTmapZoomRef.current = ARRIVED_DEFAULT_ZOOM;
+      rafId = window.requestAnimationFrame(() => {
+        setTmapZoom(ARRIVED_DEFAULT_ZOOM);
+        setZoomRatio(tmapZoomToRatio(ARRIVED_DEFAULT_ZOOM));
+      });
+      return () => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+      };
+    }
+
+    const bounds = new Tmapv2.LatLngBounds();
+    let hasBoundsPoint = false;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    const addBound = (lat: number, lng: number) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      bounds.extend(new Tmapv2.LatLng(lat, lng));
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      hasBoundsPoint = true;
+    };
+
+    if (legs && legs.length > 0) {
+      const remainingLegsForBounds = legs.slice(Math.min(safeActiveLegIndex, legs.length - 1));
+      remainingLegsForBounds.forEach((leg) => {
+        if (!leg.path || leg.path.length < 2) return;
+        leg.path.forEach((pt) => addBound(pt.lat, pt.lng));
+      });
+    } else if (originCoordsRef.current && destinationCoords) {
+      addBound(originCoordsRef.current.lat, originCoordsRef.current.lng);
+      addBound(destinationCoords.lat, destinationCoords.lng);
+    }
+
+    if (originCoordsRef.current && safeActiveLegIndex === 0) {
+      addBound(originCoordsRef.current.lat, originCoordsRef.current.lng);
+    }
+
+    if (safeActiveLegIndex === 0) {
+      (shelters ?? []).forEach((spot) => addBound(spot.lat, spot.lng));
+    }
+
+    if (destinationCoords) {
+      addBound(destinationCoords.lat, destinationCoords.lng);
+    }
+
+    if (hasBoundsPoint) {
+      const latSpan = maxLat - minLat;
+      const lngSpan = maxLng - minLng;
+
+      // 남은 구간이 매우 짧거나 단일 좌표(도착 직전 등)이면 TMAP fitBounds가 극단적 줌인/줌아웃을 일으킬 수 있어
+      // 중심점과 안정적인 고정 줌 레벨로 직접 맞춥니다.
+      if (latSpan < DEGENERATE_BOUNDS_SPAN_DEG && lngSpan < DEGENERATE_BOUNDS_SPAN_DEG) {
+        const centerLat = (minLat + maxLat) / 2;
+        const centerLng = (minLng + maxLng) / 2;
+        map.setCenter(new Tmapv2.LatLng(centerLat, centerLng));
+        map.setZoom(MAX_FIT_BOUNDS_ZOOM);
+        lastAppliedTmapZoomRef.current = MAX_FIT_BOUNDS_ZOOM;
+        rafId = window.requestAnimationFrame(() => {
+          setTmapZoom(MAX_FIT_BOUNDS_ZOOM);
+          setZoomRatio(tmapZoomToRatio(MAX_FIT_BOUNDS_ZOOM));
+        });
+      } else {
+        map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 });
+        const rawFittedZoom = map.getZoom?.();
+        if (typeof rawFittedZoom === 'number' && Number.isFinite(rawFittedZoom)) {
+          const clampedZoom = clamp(rawFittedZoom, MIN_FIT_BOUNDS_ZOOM, MAX_FIT_BOUNDS_ZOOM);
+          if (clampedZoom !== rawFittedZoom) {
+            map.setZoom(clampedZoom);
+          }
+          lastAppliedTmapZoomRef.current = clampedZoom;
+          rafId = window.requestAnimationFrame(() => {
+            setTmapZoom(clampedZoom);
+            setZoomRatio(tmapZoomToRatio(clampedZoom));
+          });
+        }
       }
     }
 
@@ -320,9 +477,338 @@ function MapView({
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [arrived, destinationCoords, destinationName, legs, mode, sdkState, shelter, shelters]);
+  }, [activeLegIndex, arrived, destinationCoords, legs, routeSignature, sdkState, shelters]);
 
-  // 3) 현재 GPS 위치 마커 실시간 갱신
+  // 2-b) 버스 정류장 / 전철역 체크포인트 마커 렌더링 (진행 단계에 따라 통과 체크포인트 흐림 처리)
+  useEffect(() => {
+    if (sdkState !== 'ready' || !mapRef.current || !window.Tmapv2) return;
+
+    const Tmapv2 = window.Tmapv2;
+    const map = mapRef.current;
+
+    checkpointMarkersRef.current.forEach((marker) => marker.setMap(null));
+    checkpointMarkersRef.current = [];
+
+    if (arrived || !legs || legs.length === 0) return;
+
+    const safeActiveLegIndex = Math.max(0, activeLegIndex);
+
+    legs.forEach((leg, legIndex) => {
+      if (leg.legType !== 'BUS' && leg.legType !== 'SUBWAY') {
+        return;
+      }
+
+      const legStops = Array.isArray(leg.stops) ? leg.stops : [];
+      const hasPath = Array.isArray(leg.path) && leg.path.length > 0;
+      if (legStops.length === 0 && !hasPath) {
+        return;
+      }
+
+      const legStyle = resolveLegColor(leg);
+
+      // 승차·하차 지점: 실제 stops 좌표가 있으면 우선 사용하고, 없으면 leg.path 시작/끝 좌표 사용
+      const startPt = legStops[0] ?? leg.path[0];
+      const endPt =
+        (legStops.length >= 2 ? legStops[legStops.length - 1] : null) ??
+        (hasPath ? leg.path[leg.path.length - 1] : startPt);
+
+      const isBoardingDimmed =
+        legIndex < safeActiveLegIndex ||
+        (legIndex === safeActiveLegIndex && activeStepKind === 'riding');
+
+      const boardingMarker = new Tmapv2.Marker({
+        position: new Tmapv2.LatLng(startPt.lat, startPt.lng),
+        map,
+        icon: createTransitCheckpointIcon(
+          leg.legType,
+          legStyle.color,
+          legStyle.textColor,
+          isBoardingDimmed,
+        ),
+        iconSize: new Tmapv2.Size(32, 32),
+        offset: Tmapv2.Point ? new Tmapv2.Point(16, 16) : undefined,
+        zIndex: 8,
+        title:
+          legStops[0]?.name ||
+          leg.startStopName ||
+          leg.routeName ||
+          (leg.legType === 'SUBWAY' ? '승차 역' : '승차 정류장'),
+      });
+      checkpointMarkersRef.current.push(boardingMarker);
+
+      // 하차 지점이 다음 대중교통 승차 지점과 겹치지 않으면 하차 체크포인트도 함께 표시
+      const nextLeg = legs[legIndex + 1];
+      const nextTransitStart =
+        nextLeg && (nextLeg.legType === 'BUS' || nextLeg.legType === 'SUBWAY')
+          ? (nextLeg.stops?.[0] ?? nextLeg.path?.[0])
+          : undefined;
+      const overlapsNextBoarding =
+        nextTransitStart ? haversineMeters(endPt, nextTransitStart) < 20 : false;
+
+      if (haversineMeters(startPt, endPt) >= 20 && !overlapsNextBoarding) {
+        const isAlightingDimmed = legIndex < safeActiveLegIndex;
+        const alightingMarker = new Tmapv2.Marker({
+          position: new Tmapv2.LatLng(endPt.lat, endPt.lng),
+          map,
+          icon: createTransitCheckpointIcon(
+            leg.legType,
+            legStyle.color,
+            legStyle.textColor,
+            isAlightingDimmed,
+          ),
+          iconSize: new Tmapv2.Size(28, 28),
+          offset: Tmapv2.Point ? new Tmapv2.Point(14, 14) : undefined,
+          zIndex: 8,
+          title:
+            (legStops.length >= 2 ? legStops[legStops.length - 1]?.name : '') ||
+            leg.endStopName ||
+            leg.routeName ||
+            (leg.legType === 'SUBWAY' ? '하차 역' : '하차 정류장'),
+        });
+        checkpointMarkersRef.current.push(alightingMarker);
+      }
+
+      // 실제 leg.stops 배열 기반 경유 역·버스 정류장 표시 (기존 체크포인트 절반 크기 16x16, leg.color 일치)
+      const intermediateStops = getIntermediateStops(leg, startPt, endPt);
+      const isIntermediateDimmed = legIndex < safeActiveLegIndex;
+      intermediateStops.forEach((stop) => {
+        const intermediateMarker = new Tmapv2.Marker({
+          position: new Tmapv2.LatLng(stop.lat, stop.lng),
+          map,
+          icon: createIntermediateStopIcon(
+            legStyle.color,
+            legStyle.textColor,
+            isIntermediateDimmed,
+          ),
+          iconSize: new Tmapv2.Size(16, 16),
+          offset: Tmapv2.Point ? new Tmapv2.Point(8, 8) : undefined,
+          zIndex: 7,
+          title: stop.name || (leg.legType === 'SUBWAY' ? '경유 역' : '경유 정류장'),
+        });
+        checkpointMarkersRef.current.push(intermediateMarker);
+      });
+    });
+  }, [activeLegIndex, activeStepKind, arrived, legs, sdkState]);
+
+  // 3) 전체 경로 폴리라인 렌더링 (클리핑 없이 전체 경로를 유지하고 TMAP 네이티브 outline/dash + 드래그 시 더블버퍼 reDraw)
+  // - 지나온/완료된 구간: 불투명도 대폭 낮춤(0.16), 외곽선 없음
+  // - 남은 도보 구간: 네이티브 화면 픽셀 점선(strokeStyle: 'dash') + 흰색 외곽선 (줌아웃해도 점선 간격 유지)
+  // - 남은 버스 구간: 흰색 외곽선 + 서버 color 실선(4px)
+  // - 남은 전철 구간: 흰색 외곽선 + 서버 color 실선(6px)
+  useEffect(() => {
+    if (sdkState !== 'ready' || !mapRef.current || !window.Tmapv2) return;
+
+    const Tmapv2 = window.Tmapv2;
+    const map = mapRef.current;
+
+    if (arrived) {
+      routePolylinesRef.current.forEach((line) => line.setMap(null));
+      routePolylinesRef.current = [];
+      lastPolylineRenderRef.current = null;
+      lastPassedMetersRef.current = null;
+      return;
+    }
+
+    const safeActiveLegIndex = Math.max(0, activeLegIndex);
+    const prevRender = lastPolylineRenderRef.current;
+    const isSameState =
+      prevRender?.routeSig === routeSignature && prevRender?.activeLegIndex === safeActiveLegIndex;
+
+    if (
+      isSameState &&
+      prevRender &&
+      prevRender.lat !== null &&
+      prevRender.lng !== null &&
+      originCoords &&
+      haversineMeters({ lat: prevRender.lat, lng: prevRender.lng }, originCoords) <
+        POLYLINE_REDRAW_MIN_MOVE_METERS
+    ) {
+      return;
+    }
+
+    if (prevRender?.routeSig !== routeSignature) {
+      lastPassedMetersRef.current = null;
+    }
+
+    routePolylinesRef.current.forEach((line) => line.setMap(null));
+    routePolylinesRef.current = [];
+
+    const addPolyline = (options: {
+      points: Array<{ lat: number; lng: number }>;
+      color: string;
+      weight: number;
+      opacity: number;
+      style: 'solid' | 'dash' | 'dot';
+      outline: boolean;
+      zIndex: number;
+    }) => {
+      if (options.points.length < 2) return;
+      const polyline = new Tmapv2.Polyline({
+        path: options.points.map((pt) => new Tmapv2.LatLng(pt.lat, pt.lng)),
+        strokeColor: options.color,
+        strokeWeight: options.weight,
+        strokeOpacity: options.opacity,
+        strokeStyle: options.style,
+        outline: options.outline,
+        outlineColor: ROUTE_OUTLINE_COLOR,
+        outlineOpacity: 0.96,
+        zIndex: options.zIndex,
+        map,
+      });
+      routePolylinesRef.current.push(polyline);
+    };
+
+    if (legs && legs.length > 0) {
+      const { passedSegments, remainingSegments, projection } = splitLegsByPosition(
+        legs,
+        originCoords,
+        lastPassedMetersRef.current,
+        safeActiveLegIndex,
+      );
+
+      if (projection) {
+        lastPassedMetersRef.current = projection.passedDistanceMeters;
+      }
+
+      // 1) 지나온/완료된 구간: 불투명도 0.16, 외곽선 없음
+      passedSegments.forEach((segment) => {
+        const legColor = resolveLegColor(segment.leg).color;
+        addPolyline({
+          points: segment.path,
+          color: legColor,
+          weight: ROUTE_PASSED_WEIGHT,
+          opacity: ROUTE_PASSED_OPACITY,
+          style: segment.legType === 'WALK' ? 'dash' : 'solid',
+          outline: false,
+          zIndex: 1,
+        });
+      });
+
+      // 2) 현재 위치가 경로선에서 약간 떨어져 있을 때 경로 재진입 보조 점선 표시
+      if (
+        originCoords &&
+        projection &&
+        projection.legIndex >= safeActiveLegIndex &&
+        projection.distanceFromRouteMeters >= OFF_ROUTE_CONNECTOR_MIN_METERS &&
+        projection.distanceFromRouteMeters <= OFF_ROUTE_CONNECTOR_MAX_METERS
+      ) {
+        addPolyline({
+          points: [originCoords, projection.projectedPoint],
+          color: ROUTE_COLOR_WALK,
+          weight: 3,
+          opacity: 0.55,
+          style: 'dot',
+          outline: false,
+          zIndex: 2,
+        });
+      }
+
+      // 3) 남은 구간: 전체 경로를 클리핑 없이 로드하여 화면 이동 시에도 사라지지 않게 유지
+      remainingSegments.forEach((segment) => {
+        const legStyle = resolveLegColor(segment.leg);
+
+        if (segment.legType === 'WALK') {
+          addPolyline({
+            points: segment.path,
+            color: legStyle.color,
+            weight: ROUTE_LINE_WEIGHT,
+            opacity: 0.98,
+            style: 'dash',
+            outline: true,
+            zIndex: 3,
+          });
+          return;
+        }
+
+        if (segment.legType === 'SUBWAY') {
+          addPolyline({
+            points: segment.path,
+            color: legStyle.color,
+            weight: SUBWAY_LINE_WEIGHT,
+            opacity: 1,
+            style: 'solid',
+            outline: true,
+            zIndex: 4,
+          });
+          return;
+        }
+
+        addPolyline({
+          points: segment.path,
+          color: legStyle.color,
+          weight: ROUTE_LINE_WEIGHT,
+          opacity: 0.98,
+          style: 'solid',
+          outline: true,
+          zIndex: 4,
+        });
+      });
+    } else if (originCoords && destinationCoords) {
+      addPolyline({
+        points: [originCoords, destinationCoords],
+        color: mode === 'walk' ? ROUTE_COLOR_WALK : ROUTE_COLOR_TRANSIT,
+        weight: ROUTE_LINE_WEIGHT,
+        opacity: 0.98,
+        style: mode === 'walk' ? 'dash' : 'solid',
+        outline: true,
+        zIndex: 4,
+      });
+    }
+
+    lastPolylineRenderRef.current = originCoords
+      ? {
+          routeSig: routeSignature,
+          activeLegIndex: safeActiveLegIndex,
+          lat: originCoords.lat,
+          lng: originCoords.lng,
+        }
+      : {
+          routeSig: routeSignature,
+          activeLegIndex: safeActiveLegIndex,
+          lat: null,
+          lng: null,
+        };
+  }, [activeLegIndex, arrived, destinationCoords, legs, mode, originCoords, routeSignature, sdkState]);
+
+  // 3-b) 전철 진행 방향 화살표(>) 마커 렌더링 (줌 레벨에 따라 간격 자동 조정, 드래그 중에는 재생성하지 않음)
+  useEffect(() => {
+    if (sdkState !== 'ready' || !mapRef.current || !window.Tmapv2) return;
+
+    const Tmapv2 = window.Tmapv2;
+    const map = mapRef.current;
+
+    chevronMarkersRef.current.forEach((marker) => marker.setMap(null));
+    chevronMarkersRef.current = [];
+
+    if (arrived || !legs || legs.length === 0) return;
+
+    const safeActiveLegIndex = Math.max(0, activeLegIndex);
+    const refLat = originCoordsRef.current?.lat ?? destinationCoords?.lat ?? DEFAULT_CENTER.lat;
+    const metersPerPx = getMetersPerPixel(refLat, tmapZoom);
+    const chevronSpacingMeters = Math.max(24, metersPerPx * SUBWAY_CHEVRON_SPACING_PX);
+
+    legs.forEach((leg, legIndex) => {
+      if (legIndex < safeActiveLegIndex || leg.legType !== 'SUBWAY' || leg.path.length < 2) {
+        return;
+      }
+
+      const legStyle = resolveLegColor(leg);
+      const chevrons = sampleDirectionalChevrons(leg.path, chevronSpacingMeters, 60);
+      chevrons.forEach((ch) => {
+        const chevronMarker = new Tmapv2.Marker({
+          position: new Tmapv2.LatLng(ch.lat, ch.lng),
+          map,
+          icon: createSubwayChevronIcon(ch.angleDeg, legStyle.textColor),
+          iconSize: new Tmapv2.Size(12, 12),
+          offset: Tmapv2.Point ? new Tmapv2.Point(6, 6) : undefined,
+          zIndex: 5,
+        });
+        chevronMarkersRef.current.push(chevronMarker);
+      });
+    });
+  }, [activeLegIndex, arrived, destinationCoords, legs, sdkState, tmapZoom]);
+
+  // 4) 현재 GPS 위치 마커 실시간 갱신
   useEffect(() => {
     if (sdkState !== 'ready' || !mapRef.current || !window.Tmapv2) return;
     if (arrived || !originCoords) {
@@ -344,6 +830,8 @@ function MapView({
         map: mapRef.current,
         icon: TMAP_MARKER_ICONS.current,
         iconSize: new Tmapv2.Size(28, 28),
+        offset: Tmapv2.Point ? new Tmapv2.Point(14, 14) : undefined,
+        zIndex: 10,
         title: originLabel,
       });
     }
@@ -356,7 +844,9 @@ function MapView({
     mapRef.current.setCenter(new window.Tmapv2.LatLng(target.lat, target.lng));
     mapRef.current.setZoom(17);
     lastAppliedTmapZoomRef.current = 17;
+    setTmapZoom(17);
     setZoomRatio(tmapZoomToRatio(17));
+    routePolylinesRef.current[0]?.setVisible?.(true);
   }, [arrived, destinationCoords, originCoords]);
 
   const applyZoomRatio = useCallback(
@@ -368,6 +858,7 @@ function MapView({
         const nextLevel = ratioToTmapZoom(clamped);
         if (nextLevel !== lastAppliedTmapZoomRef.current) {
           lastAppliedTmapZoomRef.current = nextLevel;
+          setTmapZoom(nextLevel);
           mapRef.current.setZoom(nextLevel);
         }
       }
@@ -386,6 +877,7 @@ function MapView({
 
   const handleTrackPointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -435,6 +927,7 @@ function MapView({
         const current = mapRef.current.getZoom?.() ?? lastAppliedTmapZoomRef.current;
         const nextLevel = clamp(current + delta, MIN_TMAP_ZOOM, MAX_TMAP_ZOOM);
         lastAppliedTmapZoomRef.current = nextLevel;
+        setTmapZoom(nextLevel);
         mapRef.current.setZoom(nextLevel);
         setZoomRatio(tmapZoomToRatio(nextLevel));
         return;
@@ -495,9 +988,27 @@ function MapView({
       >
         <S.TmapContainer ref={containerRef} />
 
+        {!arrived && rerouteStatus !== 'idle' && (
+          <S.RerouteStatusBadge $tone={rerouteStatus} role="status" aria-live="polite">
+            {rerouteStatus === 'rerouting' ? '경로를 다시 찾고 있어요...' : '새 경로로 다시 안내해요'}
+          </S.RerouteStatusBadge>
+        )}
+
         {SHOW_RECENTER_BUTTON && sdkState === 'ready' && (originCoords || destinationCoords) && (
-          <S.RecenterButton type="button" onClick={handleRecenter}>
-            {arrived ? '목적지 보기' : '내 위치'}
+          <S.RecenterButton
+            type="button"
+            aria-label={arrived ? '목적지 위치로 지도 정렬' : '현재 위치로 지도 정렬'}
+            title={arrived ? '목적지 위치로 지도 정렬' : '현재 위치로 지도 정렬'}
+            onClick={(event) => {
+              event.stopPropagation();
+              handleRecenter();
+            }}
+          >
+            <S.RecenterIcon
+              src={`${import.meta.env.BASE_URL}recenter-icon.png`}
+              alt=""
+              aria-hidden="true"
+            />
           </S.RecenterButton>
         )}
 
@@ -515,7 +1026,12 @@ function MapView({
   }
 
   // TMAP 키 미설정 또는 오프라인 시 기존 SVG 미리보기 폴백
-  const routeColor = mode === 'transit' ? '#1f5fa8' : '#222222';
+  const primaryTransitLeg = legs?.find((l) => l.legType === 'BUS' || l.legType === 'SUBWAY');
+  const routeColor = primaryTransitLeg
+    ? resolveLegColor(primaryTransitLeg).color
+    : mode === 'transit'
+      ? ROUTE_COLOR_TRANSIT
+      : ROUTE_COLOR_WALK;
   const svgScale = ratioToSvgZoom(zoomRatio);
 
   return (
@@ -557,19 +1073,20 @@ function MapView({
             <polyline
               points="262,190 244,172 244,84 156,84 156,64"
               fill="none"
-              stroke="#ffffff"
-              strokeWidth="9"
+              stroke={ROUTE_OUTLINE_COLOR}
+              strokeWidth="6"
               strokeLinecap="round"
               strokeLinejoin="round"
+              strokeDasharray={mode === 'walk' ? '9 7' : undefined}
             />
             <polyline
               points="262,190 244,172 244,84 156,84 156,64"
               fill="none"
               stroke={routeColor}
-              strokeWidth="5"
+              strokeWidth="4"
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeDasharray={mode === 'transit' ? '10 6' : undefined}
+              strokeDasharray={mode === 'walk' ? '9 7' : undefined}
             />
             <circle cx="262" cy="190" r="9" fill="rgba(34, 34, 34, 0.16)" />
             <circle cx="262" cy="190" r="5" fill="#222222" stroke="#ffffff" strokeWidth="2" />
@@ -628,6 +1145,12 @@ function MapView({
         <S.PinBadge $top="82%" $left="74%" $tone="light">
           {originLabel}
         </S.PinBadge>
+      )}
+
+      {!arrived && rerouteStatus !== 'idle' && (
+        <S.RerouteStatusBadge $tone={rerouteStatus} role="status" aria-live="polite">
+          {rerouteStatus === 'rerouting' ? '경로를 다시 찾고 있어요...' : '새 경로로 다시 안내해요'}
+        </S.RerouteStatusBadge>
       )}
 
       {zoomBarElement}

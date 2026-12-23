@@ -121,13 +121,34 @@ export const InputRow = styled.div`
 export const InputBox = styled.div`
   display: flex;
   align-items: center;
+  gap: 8px;
   flex: 1;
   min-width: 0;
   min-height: 54px;
-  padding: 4px 16px;
+  padding: 4px 8px 4px 14px;
   border: 2px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-bg-surface);
+  cursor: text;
+`;
+
+export const InlineCameraButton = styled.button`
+  flex-shrink: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1.5px solid var(--color-border-soft);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-subtle);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--color-text-brand);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:active {
+    background-color: var(--color-bg-muted);
+  }
 `;
 
 export const TextInput = styled.input`
@@ -136,7 +157,7 @@ export const TextInput = styled.input`
   min-height: 44px;
   border: none;
   background: transparent;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
   color: var(--color-text-primary);
 
@@ -154,11 +175,11 @@ export const TextInput = styled.input`
 export const SideActionButton = styled.button`
   flex-shrink: 0;
   min-height: 54px;
-  padding: 0 18px;
+  padding: 0 14px;
   border: 2px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-bg-surface);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--color-text-primary);
   cursor: pointer;
@@ -243,7 +264,7 @@ export const CandidateList = styled.div`
   margin-bottom: 24px;
 `;
 
-export const CandidateCard = styled.button<{ $selected?: boolean }>`
+export const CandidateCard = styled.div<{ $selected?: boolean }>`
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -257,6 +278,11 @@ export const CandidateCard = styled.button<{ $selected?: boolean }>`
     $selected ? 'var(--color-bg-selected)' : 'var(--color-bg-surface)'};
   text-align: left;
   cursor: pointer;
+
+  &:focus-visible {
+    outline: 3px solid var(--color-border);
+    outline-offset: 2px;
+  }
 `;
 
 export const ConfirmCard = styled.div`
@@ -272,17 +298,50 @@ export const ConfirmCard = styled.div`
   margin-bottom: 24px;
 `;
 
+export const CardTopRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 4px;
+`;
+
 export const SelectedBadge = styled.span`
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-bottom: 4px;
-  padding: 4px 12px;
+  padding: 5px 11px;
+  border: 1.5px solid var(--color-border);
   border-radius: var(--radius-sm);
+  background-color: var(--color-bg-surface);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--color-text-brand);
+  white-space: nowrap;
+`;
+
+export const CardConfirmButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 14px;
+  border: none;
+  border-radius: var(--radius-pill);
   background-color: var(--color-bg-primary);
-  font-size: 15px;
-  font-weight: 700;
   color: var(--color-text-inverse);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(13, 42, 82, 0.22);
+  flex-shrink: 0;
+
+  &:active {
+    opacity: 0.88;
+  }
 `;
 
 export const CandidateName = styled.strong`
@@ -317,11 +376,11 @@ export const InfoTitle = styled.strong`
   line-height: 1.3;
 `;
 
-export const InfoDesc = styled.p`
-  font-size: 17px;
-  font-weight: 600;
+export const InfoDesc = styled.p<{ $emphasized?: boolean }>`
+  font-size: ${({ $emphasized }) => ($emphasized ? '20px' : '17px')};
+  font-weight: ${({ $emphasized }) => ($emphasized ? 700 : 600)};
   color: var(--color-text-secondary);
-  line-height: 1.5;
+  line-height: 1.45;
 `;
 
 export const LoadingBox = styled.div`
@@ -353,6 +412,20 @@ export const LoadingHint = styled.p`
   font-weight: 700;
   color: var(--color-text-secondary);
   line-height: 1.45;
+`;
+
+export const InlineLoadingBox = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 4px;
+`;
+
+export const InlineSearchStatus = styled.p`
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text-brand);
 `;
 
 export const BottomActions = styled.div`

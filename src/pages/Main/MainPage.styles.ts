@@ -20,8 +20,9 @@ export const Header = styled.header`
 `;
 
 export const LogoMark = styled.img`
-  width: 38px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   object-fit: contain;
   flex-shrink: 0;
 `;
@@ -128,21 +129,6 @@ export const MethodTitle = styled.span`
   color: var(--color-text-brand);
 `;
 
-export const SelectedPill = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  margin-top: 10px;
-  padding: 5px 14px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-bg-primary);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--color-text-inverse);
-`;
-
 export const PhotoInputButton = styled.button`
   display: flex;
   flex-direction: column;
@@ -150,13 +136,13 @@ export const PhotoInputButton = styled.button`
   justify-content: center;
   min-height: 120px;
   padding: 16px 12px;
-  border: 3px solid var(--color-border);
+  border: 2px solid var(--color-border);
   border-radius: var(--radius-md);
-  background-color: var(--color-bg-selected);
+  background-color: var(--color-bg-surface);
   cursor: pointer;
 
   &:active {
-    background-color: var(--color-bg-muted);
+    background-color: var(--color-bg-subtle);
   }
 `;
 

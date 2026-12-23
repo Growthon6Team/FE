@@ -21,7 +21,7 @@ function hasCompletedOnboarding(): boolean {
 
 function StartPage({
   logoWidth = 196,
-  logoHeight = 216,
+  logoHeight = 196,
   autoRedirectMs = 1500,
 }: StartPageProps) {
   const navigate = useNavigate();

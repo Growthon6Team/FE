@@ -1,5 +1,10 @@
 import { apiClient, createApiError } from './client';
-import { findMockPlaceCandidates, mapPlaceCandidateDto, searchPlaces } from './placeApi';
+import {
+  filterCapitalAreaPlaces,
+  findMockPlaceCandidates,
+  mapPlaceCandidateDto,
+  searchPlaces,
+} from './placeApi';
 import type { OcrSearchResponseDto, OcrSearchResult } from '../types/place';
 import { getAppEnv } from '../utils/env';
 
@@ -124,7 +129,7 @@ function validateUploadFile(file: File): void {
 function mapOcrSearchResponse(dto: OcrSearchResponseDto): OcrSearchResult {
   const rawText = typeof dto?.rawText === 'string' ? dto.rawText.trim() : '';
   const candidates = Array.isArray(dto?.candidates)
-    ? dto.candidates.map(mapPlaceCandidateDto)
+    ? filterCapitalAreaPlaces(dto.candidates.map(mapPlaceCandidateDto))
     : [];
 
   return {

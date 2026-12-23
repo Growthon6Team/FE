@@ -98,11 +98,61 @@ export function CheckMarkIcon({ size = 15 }: { size?: number }) {
     >
       <path
         d="M3 8.5L6.5 12L13 4.5"
-        stroke="#FFFFFF"
+        stroke="currentColor"
         strokeWidth="2.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+export function TransitModeMiniIcon({
+  legType,
+  size = 16,
+}: {
+  legType: 'BUS' | 'SUBWAY';
+  size?: number;
+}) {
+  if (legType === 'SUBWAY') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 20 20"
+        fill="none"
+        aria-hidden="true"
+        style={{ flexShrink: 0 }}
+      >
+        <rect x="4" y="2.5" width="12" height="12.5" rx="3" stroke="currentColor" strokeWidth="1.8" />
+        <line x1="4.8" y1="8.5" x2="15.2" y2="8.5" stroke="currentColor" strokeWidth="1.6" />
+        <line x1="10" y1="3.2" x2="10" y2="8.5" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="7.4" cy="11.8" r="1.1" fill="currentColor" />
+        <circle cx="12.6" cy="11.8" r="1.1" fill="currentColor" />
+        <path d="M6.8 15.2L5 17.8H15L13.2 15.2" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      <path
+        d="M2.5 6.5C2.5 5.4 3.4 4.5 4.5 4.5H14.5C15.5 4.5 16.4 5.2 16.7 6.2L17.5 9.2V13.5C17.5 14.3 16.8 15 16 15H15.2M5.2 15H4C3.2 15 2.5 14.3 2.5 13.5V6.5Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <line x1="3.2" y1="9.6" x2="16.8" y2="9.6" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="6.6" cy="15" r="1.6" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="13.6" cy="15" r="1.6" stroke="currentColor" strokeWidth="1.6" />
+      <line x1="8.4" y1="15" x2="11.8" y2="15" stroke="currentColor" strokeWidth="1.6" />
     </svg>
   );
 }

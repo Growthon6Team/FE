@@ -1,11 +1,15 @@
 {
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "https://shimpyogil-api.duckdns.org/api/:path*"
+      "source": "/api/v1/:path*",
+      "destination": "https://shimpyogil-api.duckdns.org/api/v1/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/api/ocr/:path*",
+      "destination": "https://shimpyogil-api.duckdns.org/api/ocr/:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]

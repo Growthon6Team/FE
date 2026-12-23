@@ -152,3 +152,97 @@ export function readImageFileAsDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+const OCR_COMPRESS_SKIP_BYTES = 350 * 1024;
+const OCR_MAX_DIMENSION = 1600;
+const OCR_JPEG_QUALITY = 0.82;
+
+function loadImageFromFile(file: File): Promise<{
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}> {
+  if (typeof createImageBitmap === 'function') {
+    return createImageBitmap(file).then((bitmap) => ({
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      cleanup: () => bitmap.close(),
+    }));
+  }
+
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      resolve({
+        source: img,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+        cleanup: () => URL.revokeObjectURL(objectUrl),
+      });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('이미지를 불러오지 못했어요.'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * 고해상도 사진 파일을 OCR 인식에 충분한 해상도(최대 1600px) JPEG으로 압축합니다.
+ * 이미 작은 파일이거나 압축이 실패·비효율적인 경우 원본 파일을 그대로 반환합니다.
+ */
+export async function compressImageFileForOcr(
+  file: File,
+  maxDimension = OCR_MAX_DIMENSION,
+  quality = OCR_JPEG_QUALITY,
+): Promise<File> {
+  if (
+    typeof document === 'undefined' ||
+    file.size <= OCR_COMPRESS_SKIP_BYTES ||
+    !/^image\/(jpeg|jpg|png)$/i.test(file.type)
+  ) {
+    return file;
+  }
+
+  let loaded: Awaited<ReturnType<typeof loadImageFromFile>> | null = null;
+  try {
+    loaded = await loadImageFromFile(file);
+    const { source, width, height } = loaded;
+    if (width <= 0 || height <= 0) return file;
+
+    const scale = Math.min(1, maxDimension / Math.max(width, height));
+    const targetWidth = Math.max(1, Math.round(width * scale));
+    const targetHeight = Math.max(1, Math.round(height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetWidth, targetHeight);
+    ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((result) => resolve(result), 'image/jpeg', quality),
+    );
+    if (!blob || blob.size === 0 || blob.size >= file.size) {
+      return file;
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'destination';
+    return new File([blob], `${baseName}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: file.lastModified,
+    });
+  } catch {
+    return file;
+  } finally {
+    loaded?.cleanup();
+  }
+}

@@ -48,6 +48,22 @@ export const InstructionBanner = styled.section`
   flex-shrink: 0;
 `;
 
+export const TransitLineBadge = styled.span<{ $bg: string; $fg: string }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-bottom: 4px;
+  padding: 5px 12px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-pill);
+  background-color: ${({ $bg }) => $bg};
+  color: ${({ $fg }) => $fg};
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+`;
+
 export const Headline = styled.h1`
   font-size: 31px;
   font-weight: 800;
@@ -235,8 +251,9 @@ export const ArrivedHeader = styled.header`
 `;
 
 export const LogoMark = styled.img`
-  width: 38px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   object-fit: contain;
   flex-shrink: 0;
 `;

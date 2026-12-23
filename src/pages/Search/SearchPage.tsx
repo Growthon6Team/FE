@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { searchPlaces } from '../../api/placeApi';
 import { LoadingProgressBar } from '../../components/common/BrandIcons';
-import Button from '../../components/common/Button';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useRecentStore } from '../../store/useRecentStore';
 import { useRouteStore } from '../../store/useRouteStore';
@@ -14,13 +13,7 @@ import Origin from './Origin';
 import Result from './Result';
 import * as S from './SearchPage.styles';
 
-type SearchStage =
-  | 'input'
-  | 'loading'
-  | 'result'
-  | 'location-error'
-  | 'empty-error'
-  | 'request-error';
+type SearchStage = 'input' | 'result' | 'location-error' | 'empty-error' | 'request-error';
 
 interface SearchLocationState {
   initialQuery?: string;
@@ -33,6 +26,8 @@ interface SearchContentProps {
   navState: SearchLocationState | null;
 }
 
+const LIVE_SEARCH_DEBOUNCE_MS = 220;
+
 function resolveInitialStage(navState: SearchLocationState | null): SearchStage {
   if (!navState || !Array.isArray(navState.initialResults)) {
     return 'input';
@@ -43,6 +38,7 @@ function resolveInitialStage(navState: SearchLocationState | null): SearchStage 
 function SearchContent({ targetType, navState }: SearchContentProps) {
   const navigate = useNavigate();
   const [, startTransition] = useTransition();
+  const isOrigin = targetType === 'origin';
 
   const origin = useRouteStore((state) => state.origin);
   const setOrigin = useRouteStore((state) => state.setOrigin);
@@ -53,25 +49,44 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
   const { status: geoStatus, error: geoError, requestCurrentPosition } = useGeolocation();
 
   const initialResults = navState?.initialResults ?? [];
-  const [query, setQuery] = useState(navState?.initialQuery ?? '');
+  const initialQuery = navState?.initialQuery ?? '';
+  const hasInitialResults = Array.isArray(navState?.initialResults);
+
+  const [query, setQuery] = useState(initialQuery);
   const [stage, setStage] = useState<SearchStage>(() => resolveInitialStage(navState));
+  const [isSearching, setIsSearching] = useState(false);
   const [results, setResults] = useState<Place[]>(initialResults);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(
     initialResults[0]?.id ?? null,
   );
   const [searchErrorMessage, setSearchErrorMessage] = useState<string | undefined>(undefined);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const lastCompletedQueryRef = useRef<string>(hasInitialResults ? initialQuery.trim() : '');
+  const inFlightQueryRef = useRef<string>('');
 
   const runSearch = useCallback(
     async (searchText: string) => {
       const trimmed = searchText.trim();
-      if (!trimmed) return;
+      if (!trimmed) {
+        abortRef.current?.abort();
+        lastCompletedQueryRef.current = '';
+        inFlightQueryRef.current = '';
+        setIsSearching(false);
+        setResults([]);
+        setSelectedPlaceId(null);
+        setSearchErrorMessage(undefined);
+        setStage('input');
+        return;
+      }
 
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
+      inFlightQueryRef.current = trimmed;
 
-      setStage('loading');
+      setIsSearching(true);
       setSearchErrorMessage(undefined);
 
       try {
@@ -81,6 +96,10 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
+
+        lastCompletedQueryRef.current = trimmed;
+        inFlightQueryRef.current = '';
+        setIsSearching(false);
 
         if (found.length === 0) {
           setResults([]);
@@ -97,6 +116,8 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
       } catch (err) {
         if (isCanceledError(err)) return;
 
+        inFlightQueryRef.current = '';
+        setIsSearching(false);
         setResults([]);
         setSelectedPlaceId(null);
 
@@ -118,13 +139,37 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
     [origin.lat, origin.lng, startTransition],
   );
 
+  // 입력값 변경 시 실시간 디바운스 자동 검색
   useEffect(() => {
-    if (!navState?.autoSearch || !navState.initialQuery || navState.initialResults) return;
-    const id = window.setTimeout(() => {
-      void runSearch(navState.initialQuery!);
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [navState?.autoSearch, navState?.initialQuery, navState?.initialResults, runSearch]);
+    const trimmed = query.trim();
+
+    if (!trimmed) {
+      abortRef.current?.abort();
+      lastCompletedQueryRef.current = '';
+      inFlightQueryRef.current = '';
+      const id = window.setTimeout(() => {
+        setIsSearching(false);
+        setResults([]);
+        setSelectedPlaceId(null);
+        setSearchErrorMessage(undefined);
+        setStage((prev) => (prev === 'location-error' ? prev : 'input'));
+      }, 0);
+      return () => window.clearTimeout(id);
+    }
+
+    if (trimmed === lastCompletedQueryRef.current || trimmed === inFlightQueryRef.current) {
+      return;
+    }
+
+    const delayMs = navState?.autoSearch && trimmed === initialQuery.trim() ? 0 : LIVE_SEARCH_DEBOUNCE_MS;
+    const timer = window.setTimeout(() => {
+      void runSearch(trimmed);
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [initialQuery, navState?.autoSearch, query, runSearch]);
 
   useEffect(() => {
     return () => {
@@ -134,13 +179,33 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void runSearch(query);
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    lastCompletedQueryRef.current = '';
+    void runSearch(trimmed);
   };
 
-  const handleCancelSearch = () => {
+  const handleClear = () => {
     abortRef.current?.abort();
+    lastCompletedQueryRef.current = '';
+    inFlightQueryRef.current = '';
+    setQuery('');
+    setIsSearching(false);
+    setResults([]);
+    setSelectedPlaceId(null);
+    setSearchErrorMessage(undefined);
     setStage('input');
+    inputRef.current?.focus();
   };
+
+  const handleSelectSuggestion = useCallback(
+    (keyword: string) => {
+      lastCompletedQueryRef.current = '';
+      setQuery(keyword);
+      void runSearch(keyword);
+    },
+    [runSearch],
+  );
 
   const handleUseCurrentLocation = useCallback(async () => {
     const pos = await requestCurrentPosition();
@@ -183,8 +248,9 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
     navigate('/search/origin');
   }, [navigate]);
 
-  const handleEditInput = useCallback(() => {
+  const handleFocusInput = useCallback(() => {
     setStage('input');
+    inputRef.current?.focus();
   }, []);
 
   const handleGoToCamera = useCallback(() => {
@@ -198,138 +264,146 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
   }, [handleUseCurrentLocation]);
 
   const handleRetrySearch = useCallback(() => {
+    lastCompletedQueryRef.current = '';
     void runSearch(query);
   }, [query, runSearch]);
 
   const handleBack = () => {
-    if (stage === 'loading') {
-      handleCancelSearch();
-      return;
-    }
-    if (
-      stage === 'result' ||
-      stage === 'empty-error' ||
-      stage === 'request-error' ||
-      stage === 'location-error'
-    ) {
+    abortRef.current?.abort();
+    if (stage === 'location-error') {
       setStage('input');
       return;
     }
     navigate(-1);
   };
 
-  const getPageTitle = (): string => {
-    if (stage === 'loading') return '장소 검색';
-    if (stage === 'location-error') return '출발지 입력';
-    if (stage === 'empty-error') return targetType === 'origin' ? '출발지 확인' : '목적지 확인';
-    if (stage === 'result') {
-      if (results.length === 1) {
-        return targetType === 'origin' ? '출발지 확인' : '목적지 확인';
-      }
-      return targetType === 'origin' ? '출발지 입력' : '목적지 입력';
-    }
-    return targetType === 'origin' ? '출발지 입력' : '목적지 입력';
-  };
+  const pageTitle = isOrigin ? '출발지 입력' : '목적지 입력';
+  const hasQuery = query.trim().length > 0;
 
   return (
     <S.Container>
       <S.TopBar>
-        {stage !== 'loading' && (
-          <S.BackButton type="button" onClick={handleBack}>
-            이전
-          </S.BackButton>
-        )}
-        <S.PageTitle>{getPageTitle()}</S.PageTitle>
+        <S.BackButton type="button" onClick={handleBack}>
+          이전
+        </S.BackButton>
+        <S.PageTitle>{pageTitle}</S.PageTitle>
       </S.TopBar>
 
-      {stage === 'input' &&
-        (targetType === 'origin' ? (
-          <Origin
-            query={query}
-            locating={geoStatus === 'locating'}
-            onQueryChange={setQuery}
-            onClear={() => setQuery('')}
-            onUseCurrentLocation={handleRetryLocation}
-            onSubmit={handleSubmit}
-          />
+      {isOrigin ? (
+        stage === 'location-error' ? (
+          <S.SummaryRow aria-label="현재 위치 상태">
+            <S.SummaryInfo>
+              <S.SmallLabel>현재 위치</S.SmallLabel>
+              <S.SummaryValue>확인 불가</S.SummaryValue>
+            </S.SummaryInfo>
+          </S.SummaryRow>
         ) : (
-          <Destination
-            originName={origin.name}
-            query={query}
-            onChangeOrigin={handleChangeOrigin}
-            onQueryChange={setQuery}
-            onClear={() => setQuery('')}
-            onSubmit={handleSubmit}
-          />
-        ))}
-
-      {stage === 'loading' && (
-        <>
-          <S.LoadingBox role="status" aria-live="polite">
-            <LoadingProgressBar />
-            <S.LoadingTitle>잠시만 기다려 주세요</S.LoadingTitle>
-            <S.LoadingSubtitle>입력한 이름과 주소를 확인해요</S.LoadingSubtitle>
-            <S.LoadingHint>검색이 끝나면 장소를 보여드려요</S.LoadingHint>
-          </S.LoadingBox>
-          <S.BottomActions>
-            <Button variant="secondary" fullWidth onClick={handleCancelSearch}>
-              검색 취소
-            </Button>
-          </S.BottomActions>
-        </>
+          <S.SummaryRow aria-label="출발 방법">
+            <S.SummaryInfo>
+              <S.SmallLabel>출발 방법</S.SmallLabel>
+              <S.SummaryValue>직접 입력</S.SummaryValue>
+            </S.SummaryInfo>
+            <S.InlineOutlineButton
+              type="button"
+              onClick={handleRetryLocation}
+              disabled={geoStatus === 'locating'}
+            >
+              {geoStatus === 'locating' ? '확인 중...' : '현위치'}
+            </S.InlineOutlineButton>
+          </S.SummaryRow>
+        )
+      ) : (
+        <S.SummaryRow aria-label="출발지 정보">
+          <S.SummaryInfo>
+            <S.SmallLabel>출발지</S.SmallLabel>
+            <S.SummaryValue>{origin.name}</S.SummaryValue>
+          </S.SummaryInfo>
+          <S.InlineOutlineButton type="button" onClick={handleChangeOrigin}>
+            변경
+          </S.InlineOutlineButton>
+        </S.SummaryRow>
       )}
 
-      {stage === 'result' && (
-        <Result
-          targetType={targetType}
-          originName={origin.name}
-          query={query}
-          results={results}
-          selectedPlaceId={selectedPlaceId}
-          onChangeOrigin={handleChangeOrigin}
-          onSelectPlace={setSelectedPlaceId}
-          onEditQuery={handleEditInput}
-          onConfirm={handleConfirmPlace}
-        />
-      )}
+      <form onSubmit={handleSubmit}>
+        <S.FieldBlock>
+          <S.FieldLabel htmlFor="place-search-input">
+            {isOrigin ? '출발지' : '목적지'}
+          </S.FieldLabel>
+          <S.InputRow>
+            <S.InputBox onClick={() => inputRef.current?.focus()}>
+              <S.TextInput
+                ref={inputRef}
+                id="place-search-input"
+                type="text"
+                enterKeyHint="search"
+                value={query}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  if (stage === 'location-error') {
+                    setStage('input');
+                  }
+                  setQuery(nextValue);
+                }}
+                placeholder={isOrigin ? '예: 시청역' : '예: 서울시청'}
+                autoFocus={!hasInitialResults}
+              />
+              {!isOrigin && (
+                <S.InlineCameraButton
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleGoToCamera();
+                  }}
+                >
+                  사진으로 입력
+                </S.InlineCameraButton>
+              )}
+            </S.InputBox>
+            <S.SideActionButton type="button" onClick={handleClear} disabled={!query}>
+              지우기
+            </S.SideActionButton>
+          </S.InputRow>
+        </S.FieldBlock>
+      </form>
 
-      {stage === 'location-error' && (
+      {stage === 'location-error' ? (
         <ErrorView
           kind="location"
           targetType="origin"
-          originName={origin.name}
-          query={query}
           errorMessage={geoError?.message}
           onRetryLocation={handleRetryLocation}
-          onEditInput={handleEditInput}
+          onFocusInput={handleFocusInput}
         />
-      )}
-
-      {stage === 'empty-error' && (
-        <ErrorView
-          kind="empty"
+      ) : !hasQuery ? (
+        isOrigin ? (
+          <Origin onSelectSuggestion={handleSelectSuggestion} />
+        ) : (
+          <Destination onSelectSuggestion={handleSelectSuggestion} />
+        )
+      ) : results.length > 0 ? (
+        <Result
           targetType={targetType}
-          originName={origin.name}
-          query={query}
-          errorMessage={searchErrorMessage}
-          onChangeOrigin={handleChangeOrigin}
-          onGoToCamera={handleGoToCamera}
-          onEditInput={handleEditInput}
+          results={results}
+          selectedPlaceId={selectedPlaceId}
+          isSearching={isSearching}
+          onSelectPlace={setSelectedPlaceId}
+          onConfirm={handleConfirmPlace}
         />
-      )}
-
-      {stage === 'request-error' && (
+      ) : isSearching ? (
+        <S.InlineLoadingBox role="status" aria-live="polite">
+          <LoadingProgressBar />
+          <S.LoadingHint>입력한 장소를 찾고 있어요...</S.LoadingHint>
+        </S.InlineLoadingBox>
+      ) : stage === 'empty-error' ? (
+        <ErrorView kind="empty" targetType={targetType} errorMessage={searchErrorMessage} />
+      ) : stage === 'request-error' ? (
         <ErrorView
           kind="request"
           targetType={targetType}
-          originName={origin.name}
-          query={query}
           errorMessage={searchErrorMessage}
-          onChangeOrigin={handleChangeOrigin}
           onRetrySearch={handleRetrySearch}
-          onEditInput={handleEditInput}
         />
-      )}
+      ) : null}
     </S.Container>
   );
 }

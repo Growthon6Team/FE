@@ -10,6 +10,14 @@ export interface RoutePathPointDto {
   lng: number;
 }
 
+export interface RouteStopPointDto {
+  index: number;
+  id: string | null;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
 export interface RouteGuideDto {
   turnType: number;
   distance: number;
@@ -39,11 +47,16 @@ export interface RouteLegDto {
   distance: number;
   time: number;
   routeName: string | null;
+  routeType?: string | number | null;
+  color?: string | null;
+  textColor?: string | null;
+  otherBusNames?: string[];
   direction: string | null;
   startStopName: string | null;
   platform: string | null;
   endStopName: string | null;
   stationCount: number | null;
+  stops?: RouteStopPointDto[];
   path: RoutePathPointDto[];
   guides: RouteGuideDto[];
   shelters: RouteShelterDto[];
@@ -97,6 +110,7 @@ export type NavigationStepKind =
 export interface RouteStep {
   id: string;
   kind: NavigationStepKind;
+  legIndex?: number;
   headline: string;
   instruction: string;
   subText: string;
@@ -106,7 +120,12 @@ export interface RouteStep {
   actionLabel?: string;
   distanceMeters?: number;
   durationMinutes?: number;
+  legType?: ApiLegType;
   busNumber?: string;
+  lineColor?: string;
+  lineTextColor?: string;
+  lineTypeLabel?: string;
+  otherBusNames?: string[];
   stopName?: string;
   remainingStops?: number;
   shelterNearby?: ShelterSpot;
@@ -128,4 +147,45 @@ export interface RouteOption {
   shelters: ShelterSpot[];
   steps: RouteStep[];
   legs?: RouteLegDto[];
+}
+
+export interface BusArrivalItemDto {
+  requestedName: string;
+  busNumber: string;
+  found: boolean;
+  intervalMinutes: number | null;
+  arrivalMsg1: string | null;
+  arrivalMsg2: string | null;
+  lowFloor1: boolean;
+  lowFloor2: boolean;
+  direction: string | null;
+}
+
+export interface BusArrivalsResponseDto {
+  arsId: string | null;
+  stationName: string | null;
+  buses: BusArrivalItemDto[];
+}
+
+export interface SubwayDirectionArrivalDto {
+  subwayId: string | null;
+  lineName: string | null;
+  updnLine: string | null;
+  direction: string | null;
+  found: boolean;
+  intervalMinutes: number | null;
+  intervalSource: string | null;
+  arrivalMsg1: string | null;
+  arrivalSec1: number | null;
+  currentStation1: string | null;
+  trainType1: string | null;
+  lastTrain1: boolean;
+  arrivalMsg2: string | null;
+  arrivalSec2: number | null;
+}
+
+export interface SubwayArrivalsResponseDto {
+  stationName: string | null;
+  lineName: string | null;
+  arrivals: SubwayDirectionArrivalDto[];
 }

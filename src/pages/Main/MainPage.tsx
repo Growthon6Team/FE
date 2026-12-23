@@ -1,6 +1,5 @@
 import { useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckMarkIcon } from '../../components/common/BrandIcons';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useRecentStore } from '../../store/useRecentStore';
 import { useRouteStore } from '../../store/useRouteStore';
@@ -185,10 +184,6 @@ function MainPage({
         <S.InputMethodGrid>
           <S.PhotoInputButton type="button" onClick={handlePhotoInput}>
             <S.MethodTitle>사진 입력</S.MethodTitle>
-            <S.SelectedPill>
-              <CheckMarkIcon size={14} />
-              선택됨
-            </S.SelectedPill>
           </S.PhotoInputButton>
           <S.DirectInputButton type="button" onClick={handleDirectInput}>
             <S.MethodTitle>직접 입력</S.MethodTitle>

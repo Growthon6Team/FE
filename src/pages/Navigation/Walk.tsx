@@ -1,39 +1,54 @@
-import { memo, useDeferredValue, useMemo } from 'react';
+import { memo } from 'react';
 import { ShelterCommaIcon } from '../../components/common/BrandIcons';
 import Button from '../../components/common/Button';
-import MapView from '../../components/map/MapView';
-import type { Coordinates, Place } from '../../types/place';
-import type { RouteLegDto, RouteStep, ShelterSpot } from '../../types/route';
+import type { RouteStep, ShelterSpot } from '../../types/route';
 import * as S from './NavigationPage.styles';
 
-interface WalkProps {
+interface WalkHeaderProps {
   step: RouteStep;
-  originCoords: Coordinates;
-  destination: Place;
-  legs?: RouteLegDto[];
-  shelters?: ShelterSpot[];
+  remainingDestMeters?: number | null;
+}
+
+interface WalkFooterProps {
+  step: RouteStep;
   liveShelter?: ShelterSpot | null;
   remainingDestMeters?: number | null;
   onReroute: () => void;
 }
 
-function Walk({
+function formatRemainingDistance(meters: number): string {
+  if (meters >= 1000) {
+    return `${(meters / 1000).toFixed(1)}km`;
+  }
+  return `${Math.max(1, Math.round(meters))}m`;
+}
+
+export const WalkHeader = memo(function WalkHeader({
   step,
-  originCoords,
-  destination,
-  legs,
-  shelters,
+  remainingDestMeters,
+}: WalkHeaderProps) {
+  const displayHeadline =
+    step.kind === 'final-walk' && typeof remainingDestMeters === 'number'
+      ? `목적지까지 ${formatRemainingDistance(remainingDestMeters)}`
+      : step.headline;
+
+  return (
+    <S.InstructionBanner aria-live="polite">
+      <S.Headline>{displayHeadline}</S.Headline>
+      <S.InstructionText>{step.instruction}</S.InstructionText>
+      <S.SubText>{step.subText}</S.SubText>
+    </S.InstructionBanner>
+  );
+});
+
+export const WalkFooter = memo(function WalkFooter({
+  step,
   liveShelter,
   remainingDestMeters,
   onReroute,
-}: WalkProps) {
+}: WalkFooterProps) {
   const activeShelter = liveShelter ?? step.shelterNearby ?? null;
   const hasShelter = Boolean(activeShelter);
-  const deferredShelter = useDeferredValue(activeShelter);
-  const destinationCoords = useMemo(
-    () => ({ lat: destination.lat, lng: destination.lng }),
-    [destination.lat, destination.lng],
-  );
 
   const cardLabel = liveShelter ? '쉼터 50m 이내 접근 알림' : step.cardLabel;
   const cardTitle = liveShelter
@@ -46,25 +61,6 @@ function Walk({
 
   return (
     <>
-      <S.InstructionBanner aria-live="polite">
-        <S.Headline>{step.headline}</S.Headline>
-        <S.InstructionText>{step.instruction}</S.InstructionText>
-        <S.SubText>{step.subText}</S.SubText>
-      </S.InstructionBanner>
-
-      <S.MapSlot $compact={hasShelter}>
-        <MapView
-          mode="walk"
-          originCoords={originCoords}
-          destinationCoords={destinationCoords}
-          destinationName={destination.name}
-          legs={legs}
-          shelters={shelters}
-          shelter={deferredShelter}
-          minHeight={hasShelter ? 290 : 400}
-        />
-      </S.MapSlot>
-
       {hasShelter && (
         <S.InfoCard $highlight>
           <ShelterCommaIcon size={52} withBorder />
@@ -87,6 +83,4 @@ function Walk({
       </S.BottomActions>
     </>
   );
-}
-
-export default memo(Walk);
+});

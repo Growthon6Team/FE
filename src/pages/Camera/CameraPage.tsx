@@ -5,6 +5,7 @@ import Button from '../../components/common/Button';
 import { useCamera } from '../../hooks/useCamera';
 import { useRouteStore } from '../../store/useRouteStore';
 import { isApiError, isCanceledError, type ApiErrorCode } from '../../types/api';
+import { compressImageFileForOcr } from '../../utils/camera';
 import CameraOff from './CameraOff';
 import * as S from './CameraPage.styles';
 import PicResult from './PicResult';
@@ -109,7 +110,8 @@ function CameraPage() {
     event.target.value = '';
     if (!file) return;
 
-    await runOcr(file);
+    const optimizedFile = await compressImageFileForOcr(file);
+    await runOcr(optimizedFile);
   };
 
   const handleSampleCapture = () => {

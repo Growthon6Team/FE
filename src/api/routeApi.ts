@@ -1,12 +1,9 @@
-import axios from 'axios';
-import { apiClient, createApiError, normalizeAxiosError } from './client';
-import { findSheltersAlongPath } from './shelterApi';
+import { apiClient, createApiError } from './client';
 import type { Place } from '../types/place';
 import type {
   ApiLegType,
   ApiRouteCriterion,
   ApiTransportMode,
-  RouteGuideDto,
   RouteItemDto,
   RouteLegDto,
   RouteOption,
@@ -16,93 +13,62 @@ import type {
   RouteSearchResponseDto,
   RouteShelterDto,
   RouteStep,
+  RouteStopPointDto,
   ShelterSpot,
   TransportMode,
 } from '../types/route';
 import { getAppEnv } from '../utils/env';
 import { haversineMeters, roundCoordinate } from '../utils/location';
+import { samplePointAlongPath } from '../utils/routeGeometry';
+import { normalizeHexColor, resolveLegColor } from '../utils/transitColors';
 
 export interface FetchRoutesParams {
   origin: Place;
   destination: Place;
   mode: TransportMode;
   signal?: AbortSignal;
+  bypassCache?: boolean;
 }
 
-interface TmapPedestrianFeature {
-  geometry?: {
-    type?: string;
-    coordinates?: unknown;
-  };
-  properties?: {
-    totalDistance?: number;
-    totalTime?: number;
-    pointType?: string;
-    description?: string;
-    turnType?: number;
-    distance?: number;
-    time?: number;
-  };
+const ROUTE_CACHE_TTL_MS = 90_000;
+const MAX_ROUTE_CACHE_ENTRIES = 12;
+
+interface RouteCacheEntry {
+  routes: RouteOption[];
+  expiresAt: number;
 }
 
-interface TmapPedestrianResponse {
-  features?: TmapPedestrianFeature[];
+const routeCache = new Map<string, RouteCacheEntry>();
+
+function buildRouteCacheKey(
+  apiMode: string,
+  mode: TransportMode,
+  origin: Place,
+  destination: Place,
+): string {
+  return `${apiMode}:${mode}:${origin.lat.toFixed(4)},${origin.lng.toFixed(4)}->${destination.lat.toFixed(4)},${destination.lng.toFixed(4)}:${destination.id}`;
 }
 
-interface TmapTransitStep {
-  description?: string;
-  distance?: number;
-  linestring?: string;
+function getCachedRoutes(key: string): RouteOption[] | null {
+  const entry = routeCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    routeCache.delete(key);
+    return null;
+  }
+  return entry.routes;
 }
 
-interface TmapTransitLeg {
-  mode?: string;
-  distance?: number;
-  sectionTime?: number;
-  route?: string;
-  routeColor?: string;
-  start?: { name?: string; lat?: number; lon?: number };
-  end?: { name?: string; lat?: number; lon?: number };
-  passStopList?: {
-    stationList?: Array<{ stationName?: string }>;
-  };
-  passShape?: {
-    linestring?: string;
-  };
-  steps?: TmapTransitStep[];
-}
-
-interface TmapTransitItinerary {
-  totalTime?: number;
-  totalDistance?: number;
-  totalWalkTime?: number;
-  transferCount?: number;
-  legs?: TmapTransitLeg[];
-}
-
-interface TmapTransitResponse {
-  result?: {
-    status?: number;
-    message?: string;
-  };
-  metaData?: {
-    plan?: {
-      itineraries?: TmapTransitItinerary[];
-    };
-  };
-}
-
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(resolve, ms);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        window.clearTimeout(timer);
-        reject(new DOMException('Aborted', 'AbortError'));
-      },
-      { once: true },
-    );
+function setCachedRoutes(key: string, routes: RouteOption[]): void {
+  if (routeCache.size >= MAX_ROUTE_CACHE_ENTRIES) {
+    const oldestKey = routeCache.keys().next().value;
+    if (oldestKey) {
+      routeCache.delete(oldestKey);
+    }
+  }
+  routeCache.set(key, {
+    routes,
+    expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
   });
 }
 
@@ -162,31 +128,105 @@ function formatTransitLineTitle(leg: RouteLegDto): string {
   return raw;
 }
 
-function cleanTmapRouteName(raw?: string): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  // TMAP 대중교통은 "간선:7016" 형태로 내려오는 경우가 있어 콜론 뒤 핵심 노선명 추출
-  const parts = trimmed.split(':');
-  const candidate = (parts[parts.length - 1] || trimmed).trim();
-  return /^\d+$/.test(candidate) ? `${candidate}번` : candidate;
+function normalizeOtherBusNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    cleaned.push(trimmed);
+  }
+  return cleaned;
 }
 
-function parseLineString(lineString?: string): RoutePathPointDto[] {
-  if (!lineString) return [];
-  const points: RoutePathPointDto[] = [];
-  lineString
-    .trim()
-    .split(/\s+/)
-    .forEach((pair) => {
-      const [lonStr, latStr] = pair.split(',');
-      const lng = Number(lonStr);
-      const lat = Number(latStr);
-      if (isValidCoordinates(lat, lng)) {
-        points.push({ lat: roundCoordinate(lat), lng: roundCoordinate(lng) });
-      }
+export function normalizeStopPoints(raw: unknown): RouteStopPointDto[] {
+  if (!Array.isArray(raw)) return [];
+  const stops: RouteStopPointDto[] = [];
+  raw.forEach((item, fallbackIndex) => {
+    if (!item || typeof item !== 'object') return;
+    const rec = item as Record<string, unknown>;
+    const rawLat = rec.lat ?? rec.latitude;
+    const rawLng = rec.lng ?? rec.lon ?? rec.longitude;
+    const lat = Number(rawLat);
+    const lng = Number(rawLng);
+    if (!isValidCoordinates(lat, lng)) return;
+
+    const rawIndex =
+      typeof rec.index === 'number' && Number.isFinite(rec.index) ? rec.index : fallbackIndex;
+    const rawId = rec.id ?? rec.stationID;
+    const id =
+      typeof rawId === 'string' && rawId.trim().length > 0
+        ? rawId.trim()
+        : typeof rawId === 'number' && Number.isFinite(rawId)
+          ? String(rawId)
+          : null;
+    const rawName = rec.name ?? rec.stationName ?? rec.stopName;
+    const name = typeof rawName === 'string' ? rawName.trim() : '';
+
+    stops.push({
+      index: rawIndex,
+      id,
+      name,
+      lat,
+      lng,
     });
-  return points;
+  });
+
+  stops.sort((a, b) => a.index - b.index);
+  return stops;
+}
+
+export function normalizeRouteLegDto(raw: Partial<RouteLegDto>): RouteLegDto {
+  const legType: ApiLegType =
+    raw.legType === 'BUS' || raw.legType === 'SUBWAY' ? raw.legType : 'WALK';
+  const routeName =
+    typeof raw.routeName === 'string' && raw.routeName.trim().length > 0
+      ? raw.routeName.trim()
+      : null;
+  const routeType =
+    typeof raw.routeType === 'number' && Number.isFinite(raw.routeType)
+      ? raw.routeType
+      : typeof raw.routeType === 'string' && raw.routeType.trim().length > 0
+        ? raw.routeType.trim()
+        : null;
+
+  return {
+    legType,
+    distance: typeof raw.distance === 'number' && Number.isFinite(raw.distance) ? raw.distance : 0,
+    time: typeof raw.time === 'number' && Number.isFinite(raw.time) ? raw.time : 0,
+    routeName,
+    routeType,
+    color: legType === 'WALK' ? null : normalizeHexColor(raw.color),
+    textColor: legType === 'WALK' ? null : normalizeHexColor(raw.textColor),
+    otherBusNames: normalizeOtherBusNames(raw.otherBusNames),
+    direction:
+      typeof raw.direction === 'string' && raw.direction.trim().length > 0
+        ? raw.direction.trim()
+        : null,
+    startStopName:
+      typeof raw.startStopName === 'string' && raw.startStopName.trim().length > 0
+        ? raw.startStopName.trim()
+        : null,
+    platform:
+      typeof raw.platform === 'string' && raw.platform.trim().length > 0
+        ? raw.platform.trim()
+        : null,
+    endStopName:
+      typeof raw.endStopName === 'string' && raw.endStopName.trim().length > 0
+        ? raw.endStopName.trim()
+        : null,
+    stationCount:
+      typeof raw.stationCount === 'number' && Number.isFinite(raw.stationCount)
+        ? raw.stationCount
+        : null,
+    stops: legType === 'WALK' ? [] : normalizeStopPoints(raw.stops),
+    path: Array.isArray(raw.path) ? raw.path : [],
+    guides: Array.isArray(raw.guides) ? raw.guides : [],
+    shelters: Array.isArray(raw.shelters) ? raw.shelters : [],
+  };
 }
 
 function mapShelterDto(
@@ -241,6 +281,9 @@ function mapLegsToSteps(
 
       if (nextIsTransit) {
         const isSubway = nextLeg.legType === 'SUBWAY';
+        const nextLineColor = resolveLegColor(nextLeg);
+        const nextOtherBusNames =
+          nextLeg.legType === 'BUS' ? (nextLeg.otherBusNames ?? []) : [];
         const nextLineLabel = nextLeg.routeName?.trim() || (isSubway ? '지하철' : '버스');
         const nextLineAndDir = [nextLineLabel, nextLeg.direction?.trim()]
           .filter(Boolean)
@@ -251,6 +294,8 @@ function mapLegsToSteps(
           steps.push({
             id: `${stepPrefix}-transfer`,
             kind: 'transfer',
+            legIndex,
+            legType: nextLeg.legType,
             headline: isSubway ? '지하철을 갈아타요' : '버스를 갈아타요',
             instruction:
               leg.guides[0]?.description || `앞으로 ${formatDistance(leg.distance)} 걸어요`,
@@ -262,6 +307,10 @@ function mapLegsToSteps(
             distanceMeters: leg.distance,
             durationMinutes: legMinutes,
             busNumber: nextLeg.routeName ?? undefined,
+            lineColor: nextLineColor.color,
+            lineTextColor: nextLineColor.textColor,
+            lineTypeLabel: nextLineColor.label,
+            otherBusNames: nextOtherBusNames,
             stopName: leg.endStopName ?? nextLeg.startStopName ?? undefined,
             shelterNearby: firstShelter,
             targetCoords: endPoint,
@@ -270,6 +319,8 @@ function mapLegsToSteps(
           steps.push({
             id: `${stepPrefix}-to-stop`,
             kind: 'to-stop',
+            legIndex,
+            legType: nextLeg.legType,
             headline: `${stopLabel}까지 ${formatDistance(leg.distance)}`,
             instruction: leg.guides[0]?.description || `${stopLabel}으로 걸어가세요`,
             subText: `다음 · ${nextLineLabel} 탑승`,
@@ -280,6 +331,10 @@ function mapLegsToSteps(
             distanceMeters: leg.distance,
             durationMinutes: legMinutes,
             busNumber: nextLeg.routeName ?? undefined,
+            lineColor: nextLineColor.color,
+            lineTextColor: nextLineColor.textColor,
+            lineTypeLabel: nextLineColor.label,
+            otherBusNames: nextOtherBusNames,
             stopName: leg.endStopName ?? nextLeg.startStopName ?? undefined,
             shelterNearby: firstShelter,
             targetCoords: endPoint,
@@ -291,12 +346,18 @@ function mapLegsToSteps(
       // 순수 도보 경로에 안내 구간이 2개 이상이면 단계별 도보 안내 생성
       if (!hasBoardedTransit && isLastLeg && leg.guides.length >= 2) {
         const cappedGuides = leg.guides.slice(0, 8);
+        let cumulativeGuideMeters = 0;
         cappedGuides.forEach((guide, guideIndex) => {
           const isFinalGuide = guideIndex === cappedGuides.length - 1;
+          cumulativeGuideMeters += Math.max(0, guide.distance || 0);
+          const sampledPoint =
+            cumulativeGuideMeters > 0
+              ? samplePointAlongPath(leg.path, cumulativeGuideMeters)
+              : null;
           const stepTarget: RoutePathPointDto =
             typeof guide.lat === 'number' && typeof guide.lng === 'number'
               ? { lat: guide.lat, lng: guide.lng }
-              : endPoint;
+              : (sampledPoint ?? endPoint);
           const remainingMinutes = Math.max(
             1,
             Math.round((legMinutes * (cappedGuides.length - guideIndex)) / cappedGuides.length),
@@ -306,6 +367,7 @@ function mapLegsToSteps(
             steps.push({
               id: `${stepPrefix}-guide-${guideIndex}`,
               kind: 'final-walk',
+              legIndex,
               headline: `목적지까지 ${formatDistance(guide.distance || leg.distance)}`,
               instruction: guide.description || '앞으로 걸어가세요',
               subText: `마지막 도보 구간 · 약 ${remainingMinutes}분`,
@@ -321,7 +383,9 @@ function mapLegsToSteps(
             steps.push({
               id: `${stepPrefix}-guide-${guideIndex}`,
               kind: 'walk',
-              headline: guide.distance > 0 ? `${formatDistance(guide.distance)} 앞으로` : '앞으로 이동해요',
+              legIndex,
+              headline:
+                guide.distance > 0 ? `${formatDistance(guide.distance)} 앞으로` : '앞으로 이동해요',
               instruction: guide.description || '계속 걸어가세요',
               subText: `${routeTitle} 안내 중`,
               cardLabel: shelterForStep ? '쉼터 접근 안내' : '목적지',
@@ -345,6 +409,7 @@ function mapLegsToSteps(
         steps.push({
           id: `${stepPrefix}-final-walk`,
           kind: 'final-walk',
+          legIndex,
           headline: `목적지까지 ${formatDistance(leg.distance)}`,
           instruction: leg.guides[0]?.description || '앞으로 걸어가세요',
           subText: `마지막 도보 구간 · 약 ${legMinutes}분`,
@@ -362,6 +427,7 @@ function mapLegsToSteps(
       steps.push({
         id: `${stepPrefix}-walk`,
         kind: 'walk',
+        legIndex,
         headline: `${formatDistance(leg.distance)} 앞으로`,
         instruction: leg.guides[0]?.description || '계속 걸어가세요',
         subText: `${routeTitle} 안내 중`,
@@ -381,6 +447,8 @@ function mapLegsToSteps(
     // BUS 또는 SUBWAY 구간 -> 탑승(boarding) + 승차/하차(riding) 2단계로 변환
     hasBoardedTransit = true;
     const isSubway = leg.legType === 'SUBWAY';
+    const legColorStyle = resolveLegColor(leg);
+    const otherBusNames = leg.legType === 'BUS' ? (leg.otherBusNames ?? []) : [];
     const transitTitle = formatTransitLineTitle(leg);
     const startStopPlatform = [leg.startStopName, leg.platform].filter(Boolean).join(' · ');
     const nextWalkMinutes =
@@ -389,6 +457,8 @@ function mapLegsToSteps(
     steps.push({
       id: `${stepPrefix}-boarding`,
       kind: 'boarding',
+      legIndex,
+      legType: leg.legType,
       headline: transitTitle,
       instruction: isSubway ? '이 열차를 타세요' : '이 버스를 타세요',
       subText: startStopPlatform || (isSubway ? '승강장에서 탑승하세요' : '정류장에서 탑승하세요'),
@@ -399,6 +469,10 @@ function mapLegsToSteps(
       distanceMeters: leg.distance,
       durationMinutes: legMinutes,
       busNumber: leg.routeName ?? undefined,
+      lineColor: legColorStyle.color,
+      lineTextColor: legColorStyle.textColor,
+      lineTypeLabel: legColorStyle.label,
+      otherBusNames,
       stopName: leg.startStopName ?? undefined,
       targetCoords: refPoint,
     });
@@ -406,6 +480,8 @@ function mapLegsToSteps(
     steps.push({
       id: `${stepPrefix}-riding`,
       kind: 'riding',
+      legIndex,
+      legType: leg.legType,
       headline: transitTitle,
       instruction: leg.endStopName
         ? `${leg.endStopName}에서 내리세요`
@@ -424,6 +500,10 @@ function mapLegsToSteps(
       distanceMeters: leg.distance,
       durationMinutes: legMinutes,
       busNumber: leg.routeName ?? undefined,
+      lineColor: legColorStyle.color,
+      lineTextColor: legColorStyle.textColor,
+      lineTypeLabel: legColorStyle.label,
+      otherBusNames,
       stopName: leg.endStopName ?? undefined,
       remainingStops: leg.stationCount ?? undefined,
       targetCoords: endPoint,
@@ -447,9 +527,174 @@ function mapLegsToSteps(
   return steps;
 }
 
+function resolveLegStartPoint(leg?: RouteLegDto | null): RoutePathPointDto | null {
+  if (!leg) return null;
+  if (Array.isArray(leg.stops) && leg.stops.length > 0) {
+    const firstStop = leg.stops[0];
+    if (isValidCoordinates(firstStop.lat, firstStop.lng)) {
+      return { lat: roundCoordinate(firstStop.lat), lng: roundCoordinate(firstStop.lng) };
+    }
+  }
+  if (Array.isArray(leg.path) && leg.path.length > 0) {
+    const firstPt = leg.path[0];
+    if (isValidCoordinates(firstPt.lat, firstPt.lng)) {
+      return { lat: roundCoordinate(firstPt.lat), lng: roundCoordinate(firstPt.lng) };
+    }
+  }
+  return null;
+}
+
+function resolveLegEndPoint(leg?: RouteLegDto | null): RoutePathPointDto | null {
+  if (!leg) return null;
+  if (Array.isArray(leg.stops) && leg.stops.length > 0) {
+    const lastStop = leg.stops[leg.stops.length - 1];
+    if (isValidCoordinates(lastStop.lat, lastStop.lng)) {
+      return { lat: roundCoordinate(lastStop.lat), lng: roundCoordinate(lastStop.lng) };
+    }
+  }
+  if (Array.isArray(leg.path) && leg.path.length > 0) {
+    const lastPt = leg.path[leg.path.length - 1];
+    if (isValidCoordinates(lastPt.lat, lastPt.lng)) {
+      return { lat: roundCoordinate(lastPt.lat), lng: roundCoordinate(lastPt.lng) };
+    }
+  }
+  return null;
+}
+
+/**
+ * 대중교통 응답에서 첫/환승/마지막 WALK 구간의 path가 비어 내려오는 경우,
+ * 출발지·인접 정류장·목적지 좌표로 최소 도보 경로선을 즉시 보완합니다.
+ */
+export function fillMissingWalkLegPaths(
+  legs: RouteLegDto[],
+  origin: { lat: number; lng: number },
+  destination: { lat: number; lng: number },
+): RouteLegDto[] {
+  if (!Array.isArray(legs) || legs.length === 0) return legs;
+
+  return legs.map((leg, idx) => {
+    if (leg.legType !== 'WALK' || (Array.isArray(leg.path) && leg.path.length >= 2)) {
+      return leg;
+    }
+
+    const startPt: RoutePathPointDto | null =
+      idx === 0
+        ? isValidCoordinates(origin.lat, origin.lng)
+          ? { lat: roundCoordinate(origin.lat), lng: roundCoordinate(origin.lng) }
+          : null
+        : resolveLegEndPoint(legs[idx - 1]);
+
+    const endPt: RoutePathPointDto | null =
+      idx === legs.length - 1
+        ? isValidCoordinates(destination.lat, destination.lng)
+          ? { lat: roundCoordinate(destination.lat), lng: roundCoordinate(destination.lng) }
+          : null
+        : resolveLegStartPoint(legs[idx + 1]);
+
+    if (!startPt || !endPt || haversineMeters(startPt, endPt) < 2) {
+      return leg;
+    }
+
+    return {
+      ...leg,
+      path: [startPt, endPt],
+    };
+  });
+}
+
+const walkSegmentPathCache = new Map<string, RoutePathPointDto[]>();
+const MAX_WALK_SEGMENT_CACHE = 24;
+
+async function fetchPedestrianSegmentPath(
+  start: RoutePathPointDto,
+  end: RoutePathPointDto,
+  signal?: AbortSignal,
+): Promise<RoutePathPointDto[] | null> {
+  const { apiMode } = getAppEnv();
+  if (apiMode !== 'backend') return null;
+
+  const key = `${start.lat.toFixed(5)},${start.lng.toFixed(5)}->${end.lat.toFixed(5)},${end.lng.toFixed(5)}`;
+  const cached = walkSegmentPathCache.get(key);
+  if (cached) return cached;
+
+  try {
+    const requestBody: RouteSearchRequestDto = {
+      mode: 'WALK',
+      startLat: roundCoordinate(start.lat),
+      startLng: roundCoordinate(start.lng),
+      destLat: roundCoordinate(end.lat),
+      destLng: roundCoordinate(end.lng),
+    };
+    const response = await apiClient.post<RouteSearchResponseDto>(
+      '/api/v1/routes/search',
+      requestBody,
+      { signal, timeout: 10000 },
+    );
+    const firstWalkLeg = response.data?.routes?.[0]?.legs?.find(
+      (item) => item.legType === 'WALK' && Array.isArray(item.path) && item.path.length >= 2,
+    );
+    if (!firstWalkLeg || firstWalkLeg.path.length < 2) return null;
+
+    if (walkSegmentPathCache.size >= MAX_WALK_SEGMENT_CACHE) {
+      const oldestKey = walkSegmentPathCache.keys().next().value;
+      if (oldestKey) walkSegmentPathCache.delete(oldestKey);
+    }
+    walkSegmentPathCache.set(key, firstWalkLeg.path);
+    return firstWalkLeg.path;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 2점 직선으로 임시 보완된 WALK 구간(거리 25m 이상)에 대해
+ * 실제 보행자 도로 경로(mode: WALK)를 백그라운드로 보강합니다.
+ */
+export async function enrichSyntheticWalkLegs(
+  legs: RouteLegDto[] | undefined,
+  signal?: AbortSignal,
+): Promise<RouteLegDto[] | null> {
+  if (!Array.isArray(legs) || legs.length === 0) return null;
+
+  const targetIndices: number[] = [];
+  legs.forEach((leg, idx) => {
+    if (
+      leg.legType === 'WALK' &&
+      Array.isArray(leg.path) &&
+      leg.path.length === 2 &&
+      haversineMeters(leg.path[0], leg.path[1]) >= 25
+    ) {
+      targetIndices.push(idx);
+    }
+  });
+
+  if (targetIndices.length === 0) return null;
+
+  const fetched = await Promise.all(
+    targetIndices.map(async (idx) => {
+      const leg = legs[idx];
+      const realPath = await fetchPedestrianSegmentPath(leg.path[0], leg.path[1], signal);
+      return { idx, realPath };
+    }),
+  );
+  if (signal?.aborted) return null;
+
+  let changed = false;
+  const nextLegs = legs.map((leg) => leg);
+  for (const { idx, realPath } of fetched) {
+    if (realPath && realPath.length >= 2) {
+      nextLegs[idx] = { ...nextLegs[idx], path: realPath };
+      changed = true;
+    }
+  }
+
+  return changed ? nextLegs : null;
+}
+
 function mapRouteItemDto(
   dto: RouteItemDto,
   mode: TransportMode,
+  origin: Place,
   destination: Place,
   index: number,
 ): RouteOption {
@@ -464,8 +709,13 @@ function mapRouteItemDto(
       ? `걷기 ${walkMinutes}분 · 환승 ${dto.transferCount}회`
       : dto.summaryText;
 
+  const rawNormalizedLegs = Array.isArray(dto.legs)
+    ? dto.legs.map((leg) => normalizeRouteLegDto(leg))
+    : [];
+  const normalizedLegs = fillMissingWalkLegPaths(rawNormalizedLegs, origin, destination);
+
   const shelterMap = new Map<string, ShelterSpot>();
-  dto.legs.forEach((leg) => {
+  normalizedLegs.forEach((leg) => {
     const refPoint = leg.path[0] ?? { lat: destination.lat, lng: destination.lng };
     leg.shelters.forEach((shelterDto) => {
       const mapped = mapShelterDto(shelterDto, refPoint);
@@ -488,745 +738,20 @@ function mapRouteItemDto(
     transferCount: dto.transferCount,
     shelterCount: dto.shelterCount,
     shelters: Array.from(shelterMap.values()),
-    steps: mapLegsToSteps(dto.legs, dto.title, destination, index),
-    legs: dto.legs,
+    steps: mapLegsToSteps(normalizedLegs, dto.title, destination, index),
+    legs: normalizedLegs,
   };
 }
 
 function mapRouteSearchResponse(
   dto: RouteSearchResponseDto,
   requestedMode: TransportMode,
+  origin: Place,
   destination: Place,
 ): RouteOption[] {
   const resolvedMode = fromApiMode(dto?.mode, requestedMode);
   const routes = Array.isArray(dto?.routes) ? dto.routes : [];
-  return routes.map((item, idx) => mapRouteItemDto(item, resolvedMode, destination, idx));
-}
-
-// ---------------------------------------------------------------------------
-// Direct Mode: TMAP 보행자 경로 API + TMAP 대중교통 API + 서울시 공공데이터 쉼터
-// ---------------------------------------------------------------------------
-
-async function fetchSingleTmapPedestrianRoute(
-  origin: Place,
-  destination: Place,
-  tmapAppKey: string,
-  searchOption: '0' | '4' | '30',
-  criterion: ApiRouteCriterion,
-  title: string,
-  defaultSummary: string,
-  signal?: AbortSignal,
-): Promise<RouteItemDto | null> {
-  const response = await axios.post<TmapPedestrianResponse>(
-    'https://apis.openapi.sk.com/tmap/routes/pedestrian?version=1',
-    {
-      startX: roundCoordinate(origin.lng),
-      startY: roundCoordinate(origin.lat),
-      endX: roundCoordinate(destination.lng),
-      endY: roundCoordinate(destination.lat),
-      reqCoordType: 'WGS84GEO',
-      resCoordType: 'WGS84GEO',
-      startName: encodeURIComponent(origin.name || '출발지'),
-      endName: encodeURIComponent(destination.name || '목적지'),
-      searchOption,
-    },
-    {
-      headers: {
-        appKey: tmapAppKey,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      timeout: 10000,
-      signal,
-    },
-  );
-
-  const features = response.data?.features;
-  if (!Array.isArray(features) || features.length === 0) {
-    return null;
-  }
-
-  let totalDistance = 0;
-  let totalTime = 0;
-  const path: RoutePathPointDto[] = [];
-  const guides: RouteGuideDto[] = [];
-
-  for (const feature of features) {
-    const geomType = feature.geometry?.type;
-    const coords = feature.geometry?.coordinates;
-    const props = feature.properties;
-
-    if (geomType === 'LineString' && Array.isArray(coords)) {
-      const segDistance = Number(props?.distance) || 0;
-      const lastGuide = guides[guides.length - 1];
-      if (lastGuide && segDistance > 0) {
-        lastGuide.distance += segDistance;
-      }
-
-      coords.forEach((pair) => {
-        if (Array.isArray(pair) && pair.length >= 2) {
-          const lng = Number(pair[0]);
-          const lat = Number(pair[1]);
-          if (isValidCoordinates(lat, lng)) {
-            const prev = path[path.length - 1];
-            const nextPt = { lat: roundCoordinate(lat), lng: roundCoordinate(lng) };
-            if (!prev || prev.lat !== nextPt.lat || prev.lng !== nextPt.lng) {
-              path.push(nextPt);
-            }
-          }
-        }
-      });
-    } else if (geomType === 'Point' && props) {
-      if (props.pointType === 'SP') {
-        totalDistance = Number(props.totalDistance) || totalDistance;
-        totalTime = Number(props.totalTime) || totalTime;
-      }
-
-      const description = props.description?.trim();
-      const ptCoords = Array.isArray(coords) && coords.length >= 2 ? coords : null;
-      const lng = ptCoords ? Number(ptCoords[0]) : undefined;
-      const lat = ptCoords ? Number(ptCoords[1]) : undefined;
-
-      if (description && props.pointType !== 'EP') {
-        guides.push({
-          turnType: Number(props.turnType) || 11,
-          distance: Number(props.distance) || 0,
-          description,
-          lat: lat !== undefined && isValidCoordinates(lat, lng ?? 0) ? roundCoordinate(lat) : undefined,
-          lng: lng !== undefined && isValidCoordinates(lat ?? 0, lng) ? roundCoordinate(lng) : undefined,
-        });
-      }
-    }
-  }
-
-  if (path.length < 2) {
-    path.push(
-      { lat: roundCoordinate(origin.lat), lng: roundCoordinate(origin.lng) },
-      { lat: roundCoordinate(destination.lat), lng: roundCoordinate(destination.lng) },
-    );
-  }
-
-  if (totalDistance <= 0) {
-    totalDistance = Math.max(50, Math.round(haversineMeters(origin, destination)));
-  }
-  if (totalTime <= 0) {
-    totalTime = Math.max(60, Math.round(totalDistance / 1.1));
-  }
-
-  const shelters = await findSheltersAlongPath(path, 150, signal);
-  const summaryText =
-    criterion === 'REST_STOP' && shelters.length > 0
-      ? `쉬어갈 곳 ${shelters.length}곳을 지나가요`
-      : defaultSummary;
-
-  const walkLeg: RouteLegDto = {
-    legType: 'WALK',
-    distance: totalDistance,
-    time: totalTime,
-    routeName: null,
-    direction: null,
-    startStopName: null,
-    platform: null,
-    endStopName: null,
-    stationCount: null,
-    path,
-    guides:
-      guides.length > 0
-        ? guides
-        : [
-            {
-              turnType: 11,
-              distance: totalDistance,
-              description: `${destination.name} 방향으로 걸어가세요`,
-              lat: roundCoordinate(destination.lat),
-              lng: roundCoordinate(destination.lng),
-            },
-          ],
-    shelters,
-  };
-
-  return {
-    criterion,
-    title,
-    summaryText,
-    totalTime,
-    totalDistance,
-    walkTime: totalTime,
-    transferCount: 0,
-    shelterCount: shelters.length,
-    legs: [walkLeg],
-  };
-}
-
-async function fetchWalkRoutesWithTmap(
-  origin: Place,
-  destination: Place,
-  tmapAppKey: string,
-  signal?: AbortSignal,
-): Promise<RouteSearchResponseDto> {
-  const specs: Array<{
-    searchOption: '0' | '4' | '30';
-    criterion: ApiRouteCriterion;
-    title: string;
-    summary: string;
-  }> = [
-    {
-      searchOption: '30',
-      criterion: 'NO_STAIRS',
-      title: '계단 피하는 길',
-      summary: '계단을 피해서 가요',
-    },
-    {
-      searchOption: '0',
-      criterion: 'REST_STOP',
-      title: '쉬어가는 길',
-      summary: '주변 쉼터를 확인하며 걸어요',
-    },
-    {
-      searchOption: '4',
-      criterion: 'MAIN_ROAD',
-      title: '큰길 우선인 길',
-      summary: '큰길을 우선해서 가요',
-    },
-  ];
-
-  const settled = await Promise.allSettled(
-    specs.map((spec) =>
-      fetchSingleTmapPedestrianRoute(
-        origin,
-        destination,
-        tmapAppKey,
-        spec.searchOption,
-        spec.criterion,
-        spec.title,
-        spec.summary,
-        signal,
-      ),
-    ),
-  );
-
-  const routes: RouteItemDto[] = [];
-  const seenSignatures = new Set<string>();
-  let firstError: unknown = null;
-
-  for (const res of settled) {
-    if (res.status === 'rejected') {
-      if (axios.isCancel(res.reason)) throw res.reason;
-      if (!firstError) firstError = res.reason;
-      continue;
-    }
-    const item = res.value;
-    if (!item) continue;
-
-    // 동일한 거리·시간의 중복 대안은 제거 (대안이 없으면 억지로 3개를 채우지 않음)
-    const sig = `${Math.round(item.totalDistance / 20)}-${Math.round(item.totalTime / 30)}`;
-    if (seenSignatures.has(sig)) continue;
-    seenSignatures.add(sig);
-    routes.push(item);
-  }
-
-  if (routes.length === 0) {
-    if (firstError) {
-      throw normalizeAxiosError(firstError);
-    }
-    throw createApiError('ROUTE_NOT_FOUND', undefined, 404);
-  }
-
-  return {
-    mode: 'WALK',
-    routes,
-  };
-}
-
-function mapTmapTransitMode(mode?: string): ApiLegType {
-  if (mode === 'SUBWAY' || mode === 'TRAIN') return 'SUBWAY';
-  if (mode === 'BUS' || mode === 'EXPRESSBUS') return 'BUS';
-  return 'WALK';
-}
-
-async function fetchTransitRoutesWithTmap(
-  origin: Place,
-  destination: Place,
-  tmapAppKey: string,
-  signal?: AbortSignal,
-): Promise<RouteSearchResponseDto> {
-  try {
-    const response = await axios.post<TmapTransitResponse>(
-      'https://apis.openapi.sk.com/transit/routes',
-      {
-        startX: String(roundCoordinate(origin.lng)),
-        startY: String(roundCoordinate(origin.lat)),
-        endX: String(roundCoordinate(destination.lng)),
-        endY: String(roundCoordinate(destination.lat)),
-        lang: 0,
-        format: 'json',
-        count: 5,
-      },
-      {
-        headers: {
-          appKey: tmapAppKey,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        timeout: 10000,
-        signal,
-      },
-    );
-
-    const status = response.data?.result?.status;
-    if (status && status !== 0) {
-      throw createApiError(
-        'ROUTE_NOT_FOUND',
-        status === 11
-          ? '출발지와 목적지가 가까워 걸어서 가는 길을 추천해요.'
-          : '대중교통 경로를 찾지 못했어요. 목적지를 바꾸거나 걸어서 탭을 확인해 주세요.',
-        404,
-      );
-    }
-
-    const itineraries = response.data?.metaData?.plan?.itineraries ?? [];
-    if (!Array.isArray(itineraries) || itineraries.length === 0) {
-      throw createApiError('ROUTE_NOT_FOUND', undefined, 404);
-    }
-
-    const parsedItems = await Promise.all(
-      itineraries.slice(0, 3).map(async (itinerary, idx) => {
-        const legs: RouteLegDto[] = [];
-        let totalShelters = 0;
-
-        for (const rawLeg of itinerary.legs ?? []) {
-          const legType = mapTmapTransitMode(rawLeg.mode);
-          let path: RoutePathPointDto[] = [];
-
-          if (rawLeg.passShape?.linestring) {
-            path = parseLineString(rawLeg.passShape.linestring);
-          } else if (Array.isArray(rawLeg.steps)) {
-            rawLeg.steps.forEach((st) => {
-              path.push(...parseLineString(st.linestring));
-            });
-          }
-
-          if (
-            path.length < 2 &&
-            rawLeg.start?.lat !== undefined &&
-            rawLeg.start?.lon !== undefined &&
-            rawLeg.end?.lat !== undefined &&
-            rawLeg.end?.lon !== undefined
-          ) {
-            path = [
-              { lat: roundCoordinate(rawLeg.start.lat), lng: roundCoordinate(rawLeg.start.lon) },
-              { lat: roundCoordinate(rawLeg.end.lat), lng: roundCoordinate(rawLeg.end.lon) },
-            ];
-          }
-
-          const guides: RouteGuideDto[] =
-            legType === 'WALK' && Array.isArray(rawLeg.steps)
-              ? rawLeg.steps
-                  .filter((st) => Boolean(st.description?.trim()))
-                  .map((st) => ({
-                    turnType: 11,
-                    distance: Number(st.distance) || 0,
-                    description: st.description!.trim(),
-                  }))
-              : [];
-
-          const shelters =
-            legType === 'WALK' && path.length > 0
-              ? await findSheltersAlongPath(path, 150, signal)
-              : [];
-          totalShelters += shelters.length;
-
-          const stations = rawLeg.passStopList?.stationList;
-          const stationCount =
-            Array.isArray(stations) && stations.length > 1 ? stations.length - 1 : null;
-
-          legs.push({
-            legType,
-            distance: Number(rawLeg.distance) || 0,
-            time: Number(rawLeg.sectionTime) || 0,
-            routeName: legType === 'WALK' ? null : cleanTmapRouteName(rawLeg.route),
-            direction: legType === 'WALK' ? null : (rawLeg.end?.name ? `${rawLeg.end.name} 방면` : null),
-            startStopName: rawLeg.start?.name?.trim() || null,
-            platform: null,
-            endStopName: rawLeg.end?.name?.trim() || null,
-            stationCount,
-            path,
-            guides,
-            shelters,
-          });
-        }
-
-        const criteriaMeta: Array<{ criterion: ApiRouteCriterion; title: string; summary: string }> =
-          [
-            {
-              criterion: 'NO_STAIRS',
-              title: '계단 피하는 길',
-              summary: '걷기 부담이 적은 추천 경로예요',
-            },
-            {
-              criterion: 'REST_STOP',
-              title: '쉬어가는 길',
-              summary: '환승과 도보를 고려한 경로예요',
-            },
-            {
-              criterion: 'MAIN_ROAD',
-              title: '큰길 우선인 길',
-              summary: '큰길 정류장을 우선 이용해요',
-            },
-          ];
-
-        const meta = criteriaMeta[idx] ?? criteriaMeta[0];
-
-        return {
-          criterion: meta.criterion,
-          title: meta.title,
-          summaryText: meta.summary,
-          totalTime: Number(itinerary.totalTime) || 0,
-          totalDistance: Number(itinerary.totalDistance) || 0,
-          walkTime: Number(itinerary.totalWalkTime) || 0,
-          transferCount: Number(itinerary.transferCount) || 0,
-          shelterCount: totalShelters,
-          legs,
-        } satisfies RouteItemDto;
-      }),
-    );
-
-    return {
-      mode: 'TRANSIT',
-      routes: parsedItems,
-    };
-  } catch (err) {
-    if (axios.isCancel(err)) throw err;
-    if (typeof err === 'object' && err !== null && 'code' in err) throw err;
-    throw normalizeAxiosError(err);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Mock Mode (오프라인 / API 키 미설정 시)
-// ---------------------------------------------------------------------------
-
-function buildMockWalkResponseDto(origin: Place, destination: Place): RouteSearchResponseDto {
-  const midLat = (origin.lat + destination.lat) / 2;
-  const midLng = (origin.lng + destination.lng) / 2;
-
-  const noStairs: RouteItemDto = {
-    criterion: 'NO_STAIRS',
-    title: '계단 피하는 길',
-    summaryText: '계단을 피해서 가요',
-    totalTime: 900,
-    totalDistance: 900,
-    walkTime: 900,
-    transferCount: 0,
-    shelterCount: 1,
-    legs: [
-      {
-        legType: 'WALK',
-        distance: 900,
-        time: 900,
-        routeName: null,
-        direction: null,
-        startStopName: null,
-        platform: null,
-        endStopName: null,
-        stationCount: null,
-        path: [
-          { lat: origin.lat, lng: origin.lng },
-          { lat: midLat, lng: midLng },
-          { lat: destination.lat, lng: destination.lng },
-        ],
-        guides: [
-          { turnType: 11, distance: 100, description: '계속 걸어가세요', lat: midLat, lng: midLng },
-          {
-            turnType: 201,
-            distance: 200,
-            description: '앞으로 걸어가세요',
-            lat: destination.lat,
-            lng: destination.lng,
-          },
-        ],
-        shelters: [
-          {
-            id: 101,
-            shelterType: 'BENCH',
-            name: '야외 벤치',
-            district: '중구',
-            address: '서울 중구 세종대로 110 앞',
-            latitude: roundCoordinate(origin.lat + 0.0003),
-            longitude: roundCoordinate(origin.lng + 0.0003),
-            operatingHours: '상시 개방',
-          },
-        ],
-      },
-    ],
-  };
-
-  if (destination.id === '11115555' || destination.id === 'gwanak-gu-office') {
-    return { mode: 'WALK', routes: [noStairs] };
-  }
-
-  const restStop: RouteItemDto = {
-    criterion: 'REST_STOP',
-    title: '쉬어가는 길',
-    summaryText: '쉬어갈 곳 2곳을 지나가요',
-    totalTime: 1080,
-    totalDistance: 1000,
-    walkTime: 1080,
-    transferCount: 0,
-    shelterCount: 2,
-    legs: [
-      {
-        legType: 'WALK',
-        distance: 1000,
-        time: 1080,
-        routeName: null,
-        direction: null,
-        startStopName: null,
-        platform: null,
-        endStopName: null,
-        stationCount: null,
-        path: [
-          { lat: origin.lat, lng: origin.lng },
-          { lat: midLat, lng: midLng },
-          { lat: destination.lat, lng: destination.lng },
-        ],
-        guides: [
-          { turnType: 11, distance: 120, description: '천천히 걸어가세요', lat: midLat, lng: midLng },
-          {
-            turnType: 201,
-            distance: 150,
-            description: '앞으로 걸어가세요',
-            lat: destination.lat,
-            lng: destination.lng,
-          },
-        ],
-        shelters: [
-          {
-            id: 102,
-            shelterType: 'SHADE',
-            name: '소공원 그늘 쉼터',
-            district: '중구',
-            address: '서울 중구 덕수궁길 부근',
-            latitude: roundCoordinate(origin.lat + 0.00025),
-            longitude: roundCoordinate(origin.lng + 0.00025),
-            operatingHours: '상시 개방',
-          },
-          {
-            id: 101,
-            shelterType: 'BENCH',
-            name: '야외 벤치',
-            district: '중구',
-            address: '서울 중구 세종대로 110 앞',
-            latitude: roundCoordinate(midLat),
-            longitude: roundCoordinate(midLng),
-            operatingHours: '상시 개방',
-          },
-        ],
-      },
-    ],
-  };
-
-  const mainRoad: RouteItemDto = {
-    criterion: 'MAIN_ROAD',
-    title: '큰길 우선인 길',
-    summaryText: '큰길을 우선해서 가요',
-    totalTime: 1020,
-    totalDistance: 1000,
-    walkTime: 1020,
-    transferCount: 0,
-    shelterCount: 1,
-    legs: [
-      {
-        legType: 'WALK',
-        distance: 1000,
-        time: 1020,
-        routeName: null,
-        direction: null,
-        startStopName: null,
-        platform: null,
-        endStopName: null,
-        stationCount: null,
-        path: [
-          { lat: origin.lat, lng: origin.lng },
-          { lat: destination.lat, lng: destination.lng },
-        ],
-        guides: [
-          { turnType: 11, distance: 150, description: '큰길을 따라 걸어가세요', lat: midLat, lng: midLng },
-          {
-            turnType: 201,
-            distance: 180,
-            description: '횡단보도를 건너 걸어가세요',
-            lat: destination.lat,
-            lng: destination.lng,
-          },
-        ],
-        shelters: [
-          {
-            id: 103,
-            shelterType: 'BENCH',
-            name: '야외 벤치',
-            district: '중구',
-            address: '서울 중구 세종대로 큰길가',
-            latitude: roundCoordinate(origin.lat + 0.0003),
-            longitude: roundCoordinate(origin.lng + 0.0002),
-            operatingHours: '상시 개방',
-          },
-        ],
-      },
-    ],
-  };
-
-  return { mode: 'WALK', routes: [noStairs, restStop, mainRoad] };
-}
-
-function buildMockTransitResponseDto(origin: Place, destination: Place): RouteSearchResponseDto {
-  const buildLegs = (busName: string, includeTransfer: boolean): RouteLegDto[] => {
-    const legs: RouteLegDto[] = [
-      {
-        legType: 'WALK',
-        distance: 100,
-        time: 120,
-        routeName: null,
-        direction: null,
-        startStopName: null,
-        platform: null,
-        endStopName: '시청역 정류장',
-        stationCount: null,
-        path: [
-          { lat: origin.lat, lng: origin.lng },
-          { lat: origin.lat + 0.0006, lng: origin.lng + 0.0004 },
-        ],
-        guides: [{ turnType: 11, distance: 100, description: '정류장까지 100m 걸어가세요' }],
-        shelters: [
-          {
-            id: 201,
-            shelterType: 'BENCH',
-            name: '정류장 의자',
-            district: '중구',
-            address: '서울 중구 시청역 정류장',
-            latitude: roundCoordinate(origin.lat + 0.0003),
-            longitude: roundCoordinate(origin.lng + 0.0002),
-            operatingHours: '상시 개방',
-          },
-        ],
-      },
-      {
-        legType: 'BUS',
-        distance: 1800,
-        time: 1200,
-        routeName: busName,
-        direction: '시청 방면',
-        startStopName: '시청역 정류장',
-        platform: '2번 승강장',
-        endStopName: '시청 앞',
-        stationCount: 3,
-        path: [
-          { lat: origin.lat + 0.0006, lng: origin.lng + 0.0004 },
-          { lat: destination.lat - 0.0008, lng: destination.lng - 0.0005 },
-        ],
-        guides: [],
-        shelters: [],
-      },
-    ];
-
-    if (includeTransfer) {
-      legs.push(
-        {
-          legType: 'WALK',
-          distance: 100,
-          time: 120,
-          routeName: null,
-          direction: null,
-          startStopName: '시청 앞',
-          platform: null,
-          endStopName: '환승 정류장',
-          stationCount: null,
-          path: [
-            { lat: destination.lat - 0.0008, lng: destination.lng - 0.0005 },
-            { lat: destination.lat - 0.0005, lng: destination.lng - 0.0004 },
-          ],
-          guides: [{ turnType: 11, distance: 100, description: '앞으로 100m 걸어요' }],
-          shelters: [],
-        },
-        {
-          legType: 'BUS',
-          distance: 900,
-          time: 240,
-          routeName: '172번',
-          direction: `${destination.name} 방면`,
-          startStopName: '환승 정류장',
-          platform: '1번 승강장',
-          endStopName: `${destination.name} 앞`,
-          stationCount: 2,
-          path: [
-            { lat: destination.lat - 0.0005, lng: destination.lng - 0.0004 },
-            { lat: destination.lat - 0.0002, lng: destination.lng - 0.0002 },
-          ],
-          guides: [],
-          shelters: [],
-        },
-      );
-    }
-
-    legs.push({
-      legType: 'WALK',
-      distance: 200,
-      time: 240,
-      routeName: null,
-      direction: null,
-      startStopName: `${destination.name} 앞`,
-      platform: null,
-      endStopName: null,
-      stationCount: null,
-      path: [
-        { lat: destination.lat - 0.0002, lng: destination.lng - 0.0002 },
-        { lat: destination.lat, lng: destination.lng },
-      ],
-      guides: [{ turnType: 201, distance: 200, description: '앞으로 걸어가세요' }],
-      shelters: [],
-    });
-
-    return legs;
-  };
-
-  return {
-    mode: 'TRANSIT',
-    routes: [
-      {
-        criterion: 'NO_STAIRS',
-        title: '계단 피하는 길',
-        summaryText: '계단을 피해서 가요',
-        totalTime: 1920,
-        totalDistance: 3100,
-        walkTime: 480,
-        transferCount: 1,
-        shelterCount: 2,
-        legs: buildLegs('7016번', true),
-      },
-      {
-        criterion: 'REST_STOP',
-        title: '쉬어가는 길',
-        summaryText: '환승 없이 편안하게 가요',
-        totalTime: 2280,
-        totalDistance: 2900,
-        walkTime: 720,
-        transferCount: 0,
-        shelterCount: 3,
-        legs: buildLegs('7016번', false),
-      },
-      {
-        criterion: 'MAIN_ROAD',
-        title: '큰길 우선인 길',
-        summaryText: '큰길을 우선해서 가요',
-        totalTime: 2100,
-        totalDistance: 3000,
-        walkTime: 600,
-        transferCount: 1,
-        shelterCount: 1,
-        legs: buildLegs('402번', true),
-      },
-    ],
-  };
+  return routes.map((item, idx) => mapRouteItemDto(item, resolvedMode, origin, destination, idx));
 }
 
 export async function fetchRoutes({
@@ -1234,6 +759,7 @@ export async function fetchRoutes({
   destination,
   mode,
   signal,
+  bypassCache = false,
 }: FetchRoutesParams): Promise<RouteOption[]> {
   if (
     !isValidCoordinates(origin.lat, origin.lng) ||
@@ -1251,15 +777,16 @@ export async function fetchRoutes({
   }
 
   const { apiMode, tmapAppKey } = getAppEnv();
+  const cacheKey = buildRouteCacheKey(apiMode, mode, origin, destination);
 
-  if (apiMode === 'direct' && tmapAppKey) {
-    const directDto =
-      mode === 'transit'
-        ? await fetchTransitRoutesWithTmap(origin, destination, tmapAppKey, signal)
-        : await fetchWalkRoutesWithTmap(origin, destination, tmapAppKey, signal);
-    return mapRouteSearchResponse(directDto, mode, destination);
+  if (!bypassCache) {
+    const cached = getCachedRoutes(cacheKey);
+    if (cached) {
+      return cached;
+    }
   }
 
+  let mapped: RouteOption[];
   if (apiMode === 'backend') {
     const requestBody: RouteSearchRequestDto = {
       mode: toApiMode(mode),
@@ -1275,15 +802,22 @@ export async function fetchRoutes({
       { signal, timeout: 20000 },
     );
 
-    return mapRouteSearchResponse(response.data, mode, destination);
+    mapped = mapRouteSearchResponse(response.data, mode, origin, destination);
+  } else {
+    const { fetchFallbackRouteDto } = await import('./routeFallbackApi');
+    const fallbackDto = await fetchFallbackRouteDto({
+      origin,
+      destination,
+      mode,
+      apiMode,
+      tmapAppKey,
+      signal,
+    });
+    mapped = mapRouteSearchResponse(fallbackDto, mode, origin, destination);
   }
 
-  await delay(550, signal);
-
-  const mockDto =
-    mode === 'transit'
-      ? buildMockTransitResponseDto(origin, destination)
-      : buildMockWalkResponseDto(origin, destination);
-
-  return mapRouteSearchResponse(mockDto, mode, destination);
+  if (mapped.length > 0) {
+    setCachedRoutes(cacheKey, mapped);
+  }
+  return mapped;
 }
