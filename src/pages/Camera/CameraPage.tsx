@@ -47,6 +47,7 @@ function CameraPage() {
   const [ocrError, setOcrError] = useState<string | undefined>(undefined);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const guideFrameRef = useRef<HTMLDivElement | null>(null);
   const ocrAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -95,8 +96,9 @@ function CameraPage() {
   );
 
   const handleCaptureClick = async () => {
-    const blob = await captureBlob();
-    const fallbackFrame = blob ?? captureFrame();
+    const cropTarget = guideFrameRef.current;
+    const blob = await captureBlob(cropTarget);
+    const fallbackFrame = blob ?? captureFrame(cropTarget);
     if (!fallbackFrame) {
       setOcrError('카메라 화면이 준비되지 않았어요. 잠시 후 다시 찍어 주세요.');
       setStage('failed');
@@ -205,7 +207,7 @@ function CameraPage() {
 
           <S.Viewfinder>
             <S.VideoElement ref={videoRef} playsInline muted autoPlay />
-            <S.GuideFrame>
+            <S.GuideFrame ref={guideFrameRef}>
               {cameraStatus !== 'active' && (
                 <S.GuideFrameText>카메라 준비 중...</S.GuideFrameText>
               )}

@@ -20,7 +20,7 @@ import type {
 import { getAppEnv } from '../utils/env';
 import { haversineMeters, roundCoordinate } from '../utils/location';
 import { samplePointAlongPath } from '../utils/routeGeometry';
-import { normalizeHexColor, resolveLegColor } from '../utils/transitColors';
+import { formatShortTransitName, normalizeHexColor, resolveLegColor } from '../utils/transitColors';
 
 export interface FetchRoutesParams {
   origin: Place;
@@ -117,15 +117,27 @@ function formatDistance(meters: number): string {
   return `${Math.round(meters)}m`;
 }
 
+function formatShortDisplayLine(rawName: string | null | undefined, isSubway: boolean): string {
+  const short = formatShortTransitName(rawName);
+  if (!short) {
+    return isSubway ? '지하철' : '버스';
+  }
+  if (!isSubway && /^\d+[A-Za-z-]*$/.test(short)) {
+    return `${short}번`;
+  }
+  return short;
+}
+
 function formatTransitLineTitle(leg: RouteLegDto): string {
-  const raw = leg.routeName?.trim();
-  if (!raw) {
-    return leg.legType === 'SUBWAY' ? '지하철' : '버스';
+  const isSubway = leg.legType === 'SUBWAY';
+  const short = formatShortTransitName(leg.routeName);
+  if (!short) {
+    return isSubway ? '지하철' : '버스';
   }
-  if (leg.legType === 'BUS' && !raw.includes('버스')) {
-    return `${raw} 버스`;
+  if (leg.legType === 'BUS' && !short.includes('버스')) {
+    return /^\d+[A-Za-z-]*$/.test(short) ? `${short}번 버스` : `${short} 버스`;
   }
-  return raw;
+  return short;
 }
 
 function normalizeOtherBusNames(raw: unknown): string[] {
@@ -284,7 +296,7 @@ function mapLegsToSteps(
         const nextLineColor = resolveLegColor(nextLeg);
         const nextOtherBusNames =
           nextLeg.legType === 'BUS' ? (nextLeg.otherBusNames ?? []) : [];
-        const nextLineLabel = nextLeg.routeName?.trim() || (isSubway ? '지하철' : '버스');
+        const nextLineLabel = formatShortDisplayLine(nextLeg.routeName, isSubway);
         const nextLineAndDir = [nextLineLabel, nextLeg.direction?.trim()]
           .filter(Boolean)
           .join(' · ');
@@ -322,7 +334,7 @@ function mapLegsToSteps(
             legIndex,
             legType: nextLeg.legType,
             headline: `${stopLabel}까지 ${formatDistance(leg.distance)}`,
-            instruction: leg.guides[0]?.description || `${stopLabel}으로 걸어가세요`,
+            instruction: '',
             subText: `다음 · ${nextLineLabel} 탑승`,
             cardLabel: isSubway ? '탈 지하철' : '탈 버스',
             cardTitle: nextLineAndDir || nextLineLabel,

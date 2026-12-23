@@ -87,15 +87,18 @@ export function useCamera(defaultFacingMode: CameraFacingMode = 'environment') {
     await startCamera(defaultFacingMode);
   }, [defaultFacingMode, startCamera]);
 
-  const captureFrame = useCallback((): string | null => {
+  const captureFrame = useCallback((cropTarget?: HTMLElement | null): string | null => {
     if (!videoRef.current) return null;
-    return captureVideoFrame(videoRef.current);
+    return captureVideoFrame(videoRef.current, 0.85, cropTarget);
   }, []);
 
-  const captureBlob = useCallback(async (): Promise<Blob | null> => {
-    if (!videoRef.current) return null;
-    return captureVideoFrameBlob(videoRef.current);
-  }, []);
+  const captureBlob = useCallback(
+    async (cropTarget?: HTMLElement | null): Promise<Blob | null> => {
+      if (!videoRef.current) return null;
+      return captureVideoFrameBlob(videoRef.current, 0.85, cropTarget);
+    },
+    [],
+  );
 
   useEffect(() => {
     return () => {

@@ -253,12 +253,6 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
     inputRef.current?.focus();
   }, []);
 
-  const handleGoToCamera = useCallback(() => {
-    startTransition(() => {
-      navigate('/camera');
-    });
-  }, [navigate, startTransition]);
-
   const handleRetryLocation = useCallback(() => {
     void handleUseCurrentLocation();
   }, [handleUseCurrentLocation]);
@@ -347,17 +341,6 @@ function SearchContent({ targetType, navState }: SearchContentProps) {
                 placeholder={isOrigin ? '예: 시청역' : '예: 서울시청'}
                 autoFocus={!hasInitialResults}
               />
-              {!isOrigin && (
-                <S.InlineCameraButton
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleGoToCamera();
-                  }}
-                >
-                  사진으로 입력
-                </S.InlineCameraButton>
-              )}
             </S.InputBox>
             <S.SideActionButton type="button" onClick={handleClear} disabled={!query}>
               지우기

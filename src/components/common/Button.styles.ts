@@ -53,17 +53,17 @@ const sizeStyles: Record<ButtonSize, ReturnType<typeof css>> = {
   sm: css`
     min-height: 40px;
     padding: 8px 14px;
-    font-size: var(--font-size-sm);
+    font-size: 17px;
   `,
   md: css`
     min-height: 50px;
     padding: 12px 18px;
-    font-size: 17px;
+    font-size: 19px;
   `,
   lg: css`
     min-height: var(--button-height-lg);
     padding: 14px 20px;
-    font-size: 20px;
+    font-size: 22px;
   `,
 };
 

@@ -11,8 +11,8 @@ export const Container = styled.main`
 
 export const TopBar = styled.header`
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
   margin-bottom: 12px;
   flex-shrink: 0;
 `;
@@ -22,13 +22,14 @@ export const TopButton = styled.button<{ $active?: boolean }>`
   align-items: center;
   justify-content: center;
   min-height: 48px;
-  padding: 8px 14px;
+  padding: 8px 6px;
   border: 2px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: ${({ $active }) =>
     $active ? 'var(--color-bg-surface)' : 'var(--color-bg-subtle)'};
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
+  white-space: nowrap;
   color: var(--color-text-brand);
   cursor: pointer;
 
@@ -48,20 +49,59 @@ export const InstructionBanner = styled.section`
   flex-shrink: 0;
 `;
 
+export const BannerBadgeRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 8px;
+`;
+
 export const TransitLineBadge = styled.span<{ $bg: string; $fg: string }>`
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  margin-bottom: 4px;
-  padding: 5px 12px;
+  gap: 7px;
+  padding: 7px 15px;
   border: 2px solid rgba(255, 255, 255, 0.9);
   border-radius: var(--radius-pill);
   background-color: ${({ $bg }) => $bg};
   color: ${({ $fg }) => $fg};
-  font-size: 15px;
+  font-size: 19px;
   font-weight: 800;
   line-height: 1.25;
+  white-space: nowrap;
+`;
+
+export const BannerArrivalButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 15px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-brand);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  flex-shrink: 0;
+
+  &:active {
+    background-color: var(--color-bg-subtle);
+  }
+`;
+
+export const BannerArrivalChevron = styled.span`
+  display: inline-flex;
+  align-items: center;
+  font-size: 20px;
+  line-height: 0.8;
 `;
 
 export const Headline = styled.h1`
@@ -104,7 +144,7 @@ export const WarningTextGroup = styled.div`
 `;
 
 export const WarningHeadline = styled.h1`
-  font-size: 24px;
+  font-size: 28px;
   font-weight: 800;
   line-height: 1.25;
   color: var(--color-bg-splash);
@@ -112,7 +152,7 @@ export const WarningHeadline = styled.h1`
 `;
 
 export const WarningSubText = styled.p`
-  font-size: 18px;
+  font-size: 21px;
   font-weight: 700;
   line-height: 1.35;
   color: var(--color-bg-splash);
@@ -137,14 +177,15 @@ export const GpsLostPlaceholder = styled.div`
   border-radius: var(--radius-md);
   background-color: var(--color-bg-placeholder);
   color: var(--color-text-secondary);
-  font-size: 17px;
+  font-size: 21px;
   font-weight: 700;
+  line-height: 1.45;
   text-align: center;
   margin-bottom: 12px;
 `;
 
 export const GpsPausedText = styled.p`
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 800;
   color: var(--color-text-primary);
   text-align: center;
@@ -197,6 +238,65 @@ export const BottomActions = styled.div`
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+`;
+
+export const TransitActionRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 10px;
+  width: 100%;
+`;
+
+export const TransitPrimaryAction = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 70px;
+  padding: 14px 12px;
+  border: 2px solid var(--color-bg-primary);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-inverse);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  word-break: keep-all;
+  cursor: pointer;
+
+  &:active {
+    border-color: var(--color-bg-primary-active);
+    background-color: var(--color-bg-primary-active);
+  }
+`;
+
+export const TransitPrevStepButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 70px;
+  padding: 14px 10px;
+  border: 2px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  background-color: var(--color-danger);
+  color: var(--color-text-inverse);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  word-break: keep-all;
+  cursor: pointer;
+
+  &:active:not(:disabled) {
+    opacity: 0.88;
+  }
+
+  &:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
 `;
 
 export const ModalBackdrop = styled.div`

@@ -103,7 +103,7 @@ export const FieldBlock = styled.div`
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 18px;
+  margin-bottom: 50px;
 `;
 
 export const FieldLabel = styled.label`
@@ -125,30 +125,11 @@ export const InputBox = styled.div`
   flex: 1;
   min-width: 0;
   min-height: 54px;
-  padding: 4px 8px 4px 14px;
+  padding: 4px 14px;
   border: 2px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-bg-surface);
   cursor: text;
-`;
-
-export const InlineCameraButton = styled.button`
-  flex-shrink: 0;
-  min-height: 38px;
-  padding: 6px 10px;
-  border: 1.5px solid var(--color-border-soft);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-bg-subtle);
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--color-text-brand);
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-
-  &:active {
-    background-color: var(--color-bg-muted);
-  }
 `;
 
 export const TextInput = styled.input`
@@ -179,9 +160,11 @@ export const SideActionButton = styled.button`
   border: 2px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-bg-surface);
-  font-size: 17px;
+  font-size: 21px;
   font-weight: 700;
   color: var(--color-text-primary);
+  color: #FFFFFF;
+  background-color: #E53935;
   cursor: pointer;
 
   &:active:not(:disabled) {
@@ -266,13 +249,16 @@ export const CandidateList = styled.div`
 
 export const CandidateCard = styled.div<{ $selected?: boolean }>`
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  flex-direction: ${({ $selected }) => ($selected ? 'row' : 'column')};
+  align-items: ${({ $selected }) => ($selected ? 'stretch' : 'flex-start')};
+  justify-content: ${({ $selected }) => ($selected ? 'space-between' : 'flex-start')};
+  gap: ${({ $selected }) => ($selected ? '12px' : '6px')};
   width: 100%;
   padding: 18px 20px;
   border: ${({ $selected }) =>
-    $selected ? '3px solid var(--color-border)' : '2px solid var(--color-border)'};
+  $selected
+    ? '3px solid var(--color-border)'
+    : '2px solid var(--color-border-soft)'};
   border-radius: var(--radius-md);
   background-color: ${({ $selected }) =>
     $selected ? 'var(--color-bg-selected)' : 'var(--color-bg-surface)'};
@@ -283,6 +269,15 @@ export const CandidateCard = styled.div<{ $selected?: boolean }>`
     outline: 3px solid var(--color-border);
     outline-offset: 2px;
   }
+`;
+
+export const CardTextColumn = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
 `;
 
 export const ConfirmCard = styled.div`
@@ -296,15 +291,6 @@ export const ConfirmCard = styled.div`
   border-radius: var(--radius-md);
   background-color: var(--color-bg-surface);
   margin-bottom: 24px;
-`;
-
-export const CardTopRow = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  margin-bottom: 4px;
 `;
 
 export const SelectedBadge = styled.span`
@@ -323,17 +309,20 @@ export const SelectedBadge = styled.span`
 
 export const CardConfirmButton = styled.button`
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 7px 14px;
+  align-self: stretch;
+  gap: 6px;
+  min-width: 120px;
+  padding: 14px 16px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background-color: var(--color-bg-primary);
   color: var(--color-text-inverse);
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 2px 6px rgba(13, 42, 82, 0.22);
@@ -349,6 +338,8 @@ export const CandidateName = styled.strong`
   font-weight: 800;
   color: var(--color-text-primary);
   line-height: 1.3;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 `;
 
 export const CandidateAddress = styled.span`
@@ -356,6 +347,8 @@ export const CandidateAddress = styled.span`
   font-weight: 600;
   color: var(--color-text-secondary);
   line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 `;
 
 export const InfoBox = styled.div`

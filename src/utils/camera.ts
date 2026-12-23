@@ -97,43 +97,92 @@ export function stopCameraStream(stream: MediaStream | null): void {
   stream.getTracks().forEach((track) => track.stop());
 }
 
-export function captureVideoFrame(video: HTMLVideoElement, quality = 0.85): string | null {
-  const width = video.videoWidth;
-  const height = video.videoHeight;
-  if (!width || !height) return null;
+interface VideoCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/**
+ * object-fit: cover로 렌더링된 <video> 위에서 가이드 프레임(cropTarget)이
+ * 실제로 비추는 원본 비디오 픽셀 좌표 영역을 계산합니다.
+ */
+function computeVideoCropRect(
+  video: HTMLVideoElement,
+  cropTarget?: HTMLElement | null,
+): VideoCropRect | null {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return null;
+
+  if (!cropTarget) {
+    return { sx: 0, sy: 0, sw: vw, sh: vh };
+  }
+
+  const vRect = video.getBoundingClientRect();
+  const gRect = cropTarget.getBoundingClientRect();
+  if (vRect.width <= 0 || vRect.height <= 0 || gRect.width <= 0 || gRect.height <= 0) {
+    return { sx: 0, sy: 0, sw: vw, sh: vh };
+  }
+
+  const scale = Math.max(vRect.width / vw, vRect.height / vh);
+  const renderedW = vw * scale;
+  const renderedH = vh * scale;
+  const offsetX = (renderedW - vRect.width) / 2;
+  const offsetY = (renderedH - vRect.height) / 2;
+
+  const relLeft = gRect.left - vRect.left;
+  const relTop = gRect.top - vRect.top;
+
+  const sx = Math.min(vw - 1, Math.max(0, Math.round((relLeft + offsetX) / scale)));
+  const sy = Math.min(vh - 1, Math.max(0, Math.round((relTop + offsetY) / scale)));
+  const sw = Math.min(vw - sx, Math.max(1, Math.round(gRect.width / scale)));
+  const sh = Math.min(vh - sy, Math.max(1, Math.round(gRect.height / scale)));
+
+  return { sx, sy, sw, sh };
+}
+
+export function captureVideoFrame(
+  video: HTMLVideoElement,
+  quality = 0.85,
+  cropTarget?: HTMLElement | null,
+): string | null {
+  const rect = computeVideoCropRect(video, cropTarget);
+  if (!rect) return null;
 
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = rect.sw;
+  canvas.height = rect.sh;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.drawImage(video, 0, 0, width, height);
+  ctx.drawImage(video, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, rect.sw, rect.sh);
   return canvas.toDataURL('image/jpeg', quality);
 }
 
 export function captureVideoFrameBlob(
   video: HTMLVideoElement,
   quality = 0.85,
+  cropTarget?: HTMLElement | null,
 ): Promise<Blob | null> {
   return new Promise((resolve) => {
-    const width = video.videoWidth;
-    const height = video.videoHeight;
-    if (!width || !height) {
+    const rect = computeVideoCropRect(video, cropTarget);
+    if (!rect) {
       resolve(null);
       return;
     }
 
     const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = rect.sw;
+    canvas.height = rect.sh;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       resolve(null);
       return;
     }
 
-    ctx.drawImage(video, 0, 0, width, height);
+    ctx.drawImage(video, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, rect.sw, rect.sh);
     canvas.toBlob((blob) => resolve(blob), 'image/jpeg', quality);
   });
 }

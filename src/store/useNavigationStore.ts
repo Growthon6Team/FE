@@ -14,6 +14,7 @@ interface NavigationState {
   sessionUpdatedAt: number | null;
   startGuidance: () => void;
   nextStep: (totalSteps: number) => void;
+  prevStep: () => void;
   setStepIndex: (index: number) => void;
   setStatus: (status: NavigationStatus) => void;
   toggleVoice: () => void;
@@ -47,6 +48,17 @@ export const useNavigationStore = create<NavigationState>()(
           }
           return {
             currentStepIndex: state.currentStepIndex + 1,
+            status: 'guiding',
+            sessionUpdatedAt: Date.now(),
+          };
+        }),
+      prevStep: () =>
+        set((state) => {
+          if (state.currentStepIndex <= 0) {
+            return state;
+          }
+          return {
+            currentStepIndex: state.currentStepIndex - 1,
             status: 'guiding',
             sessionUpdatedAt: Date.now(),
           };

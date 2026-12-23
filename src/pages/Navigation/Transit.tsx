@@ -1,90 +1,37 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo } from 'react';
 import { isNightBusOnlyNames, resolveLegBoardingPoint } from '../../api/busArrivalApi';
 import { resolveLegSubwayStationName } from '../../api/subwayArrivalApi';
 import { ShelterCommaIcon, TransitModeMiniIcon } from '../../components/common/BrandIcons';
-import Button from '../../components/common/Button';
 import OtherBusesModal from '../../components/common/OtherBusesModal';
 import SubwayArrivalsModal from '../../components/common/SubwayArrivalsModal';
 import type { RouteLegDto, RouteStep, ShelterSpot } from '../../types/route';
-import { DEFAULT_TRANSIT_COLOR, DEFAULT_TRANSIT_TEXT_COLOR } from '../../utils/transitColors';
+import {
+  DEFAULT_TRANSIT_COLOR,
+  DEFAULT_TRANSIT_TEXT_COLOR,
+  formatShortTransitName,
+} from '../../utils/transitColors';
 import * as S from './NavigationPage.styles';
 
 interface TransitHeaderProps {
   step: RouteStep;
+  legs?: RouteLegDto[];
+  liveRemainingStops?: number | null;
+  onOpenArrivalModal: () => void;
 }
 
 interface TransitFooterProps {
   step: RouteStep;
   legs?: RouteLegDto[];
   liveShelter?: ShelterSpot | null;
+  canGoPrevStep: boolean;
+  arrivalModalOpen: boolean;
+  onCloseArrivalModal: () => void;
   onNextStep: () => void;
+  onPrevStep: () => void;
 }
 
-export const TransitHeader = memo(function TransitHeader({ step }: TransitHeaderProps) {
-  const badgeColor = step.lineColor || DEFAULT_TRANSIT_COLOR;
-  const badgeTextColor = step.lineTextColor || DEFAULT_TRANSIT_TEXT_COLOR;
-
-  const lineBadgeLabel =
-    step.lineColor && (step.lineTypeLabel || step.busNumber)
-      ? [
-          step.lineTypeLabel,
-          step.busNumber && step.busNumber !== step.lineTypeLabel ? step.busNumber : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : null;
-
-  const isNightBusOnly =
-    step.legType === 'BUS' &&
-    isNightBusOnlyNames(
-      [step.busNumber, ...(step.otherBusNames ?? [])],
-      step.lineTextColor,
-    );
-
-  return (
-    <S.InstructionBanner aria-live="polite">
-      {step.lineColor && lineBadgeLabel && (
-        <S.TransitLineBadge $bg={badgeColor} $fg={badgeTextColor}>
-          {step.legType === 'BUS' && isNightBusOnly ? (
-            <span aria-hidden="true" style={{ fontSize: 15, lineHeight: 1 }}>
-              🌙
-            </span>
-          ) : (
-            (step.legType === 'BUS' || step.legType === 'SUBWAY') && (
-              <TransitModeMiniIcon legType={step.legType} size={16} />
-            )
-          )}
-          <span>{lineBadgeLabel}</span>
-        </S.TransitLineBadge>
-      )}
-      <S.Headline>{step.headline}</S.Headline>
-      <S.InstructionText>{step.instruction}</S.InstructionText>
-      <S.SubText>{step.subText}</S.SubText>
-    </S.InstructionBanner>
-  );
-});
-
-export const TransitFooter = memo(function TransitFooter({
-  step,
-  legs,
-  liveShelter,
-  onNextStep,
-}: TransitFooterProps) {
-  const [busModalStepId, setBusModalStepId] = useState<string | null>(null);
-  const [subwayModalStepId, setSubwayModalStepId] = useState<string | null>(null);
-
-  const buttonLabel =
-    step.actionLabel ||
-    (step.kind === 'boarding'
-      ? '탔어요'
-      : step.kind === 'riding'
-        ? '내렸어요'
-        : '정류장에 도착했어요');
-
-  const activeShelter = liveShelter ?? step.shelterNearby ?? null;
-  const hasShelter = Boolean(activeShelter);
-
-  const targetBusLeg = useMemo(() => {
+function resolveTransitArrivalTargets(step: RouteStep, legs?: RouteLegDto[]) {
+  const targetBusLeg = (() => {
     if (!legs || step.legType !== 'BUS' || typeof step.legIndex !== 'number') return null;
     if (step.kind === 'to-stop' || step.kind === 'transfer') {
       const next = legs[step.legIndex + 1];
@@ -92,9 +39,9 @@ export const TransitFooter = memo(function TransitFooter({
     }
     const curr = legs[step.legIndex];
     return curr?.legType === 'BUS' ? curr : null;
-  }, [legs, step.kind, step.legIndex, step.legType]);
+  })();
 
-  const targetSubwayLeg = useMemo(() => {
+  const targetSubwayLeg = (() => {
     if (!legs || step.legType !== 'SUBWAY' || typeof step.legIndex !== 'number') return null;
     if (step.kind === 'to-stop' || step.kind === 'transfer') {
       const next = legs[step.legIndex + 1];
@@ -102,9 +49,9 @@ export const TransitFooter = memo(function TransitFooter({
     }
     const curr = legs[step.legIndex];
     return curr?.legType === 'SUBWAY' ? curr : null;
-  }, [legs, step.kind, step.legIndex, step.legType]);
+  })();
 
-  const boardingPoint = useMemo(() => resolveLegBoardingPoint(targetBusLeg), [targetBusLeg]);
+  const boardingPoint = resolveLegBoardingPoint(targetBusLeg);
   const boardingStopName = targetBusLeg?.startStopName ?? step.stopName;
   const subwayStationName =
     resolveLegSubwayStationName(targetSubwayLeg) ??
@@ -117,8 +64,163 @@ export const TransitFooter = memo(function TransitFooter({
     !hasOtherBuses && step.legType === 'BUS' && step.kind !== 'riding' && Boolean(boardingPoint);
   const canShowSubwayArrival =
     step.legType === 'SUBWAY' && step.kind !== 'riding' && Boolean(subwayStationName);
-  const showBusModal = busModalStepId === step.id && (hasOtherBuses || canShowSingleBusArrival);
-  const showSubwayModal = subwayModalStepId === step.id && canShowSubwayArrival;
+
+  const arrivalButtonLabel = hasOtherBuses
+    ? `다른 버스 ${otherBusNames.length}개 더 보기`
+    : canShowSingleBusArrival || canShowSubwayArrival
+      ? '실시간 도착 정보 보기'
+      : null;
+
+  return {
+    targetBusLeg,
+    targetSubwayLeg,
+    boardingPoint,
+    boardingStopName,
+    subwayStationName,
+    otherBusNames,
+    hasOtherBuses,
+    canShowSingleBusArrival,
+    canShowSubwayArrival,
+    arrivalButtonLabel,
+  };
+}
+
+function formatCleanSubText(
+  step: RouteStep,
+  liveRemainingStops?: number | null,
+): string {
+  if (step.kind === 'riding' && typeof liveRemainingStops === 'number') {
+    if (liveRemainingStops <= 0) {
+      return step.legType === 'SUBWAY' ? '이번 역에서 내리세요' : '이번 정거장에서 내리세요';
+    }
+    return `${liveRemainingStops}정거장 남았어요`;
+  }
+
+  if (step.kind === 'to-stop' || step.kind === 'transfer') {
+    const shortLine = formatShortTransitName(step.busNumber);
+    if (shortLine) {
+      const displayLine =
+        step.legType === 'BUS' && /^\d+[A-Za-z-]*$/.test(shortLine) ? `${shortLine}번` : shortLine;
+      return `다음 · ${displayLine} 탑승`;
+    }
+  }
+
+  return step.subText;
+}
+
+export const TransitHeader = memo(function TransitHeader({
+  step,
+  legs,
+  liveRemainingStops,
+  onOpenArrivalModal,
+}: TransitHeaderProps) {
+  const badgeColor = step.lineColor || DEFAULT_TRANSIT_COLOR;
+  const badgeTextColor = step.lineTextColor || DEFAULT_TRANSIT_TEXT_COLOR;
+
+  const shortBusNumber = formatShortTransitName(step.busNumber);
+  const modeLabel = step.legType === 'SUBWAY' ? '전철' : '버스';
+  const lineBadgeLabel = step.lineColor
+    ? shortBusNumber
+      ? `${modeLabel} : ${shortBusNumber}`
+      : modeLabel
+    : null;
+
+  const isNightBusOnly =
+    step.legType === 'BUS' &&
+    isNightBusOnlyNames(
+      [step.busNumber, ...(step.otherBusNames ?? [])],
+      step.lineTextColor,
+    );
+
+  const { arrivalButtonLabel } = useMemo(
+    () => resolveTransitArrivalTargets(step, legs),
+    [legs, step],
+  );
+
+  const showInstruction = step.kind !== 'to-stop' && Boolean(step.instruction?.trim());
+  const displaySubText = formatCleanSubText(step, liveRemainingStops);
+  const displayHeadline =
+    step.kind === 'boarding' || step.kind === 'riding'
+      ? shortBusNumber
+        ? step.legType === 'BUS' && !shortBusNumber.includes('버스')
+          ? /^\d+[A-Za-z-]*$/.test(shortBusNumber)
+            ? `${shortBusNumber}번 버스`
+            : `${shortBusNumber} 버스`
+          : shortBusNumber
+        : step.headline
+      : step.headline;
+
+  return (
+    <S.InstructionBanner aria-live="polite">
+      {((step.lineColor && lineBadgeLabel) || arrivalButtonLabel) && (
+        <S.BannerBadgeRow>
+          {step.lineColor && lineBadgeLabel ? (
+            <S.TransitLineBadge $bg={badgeColor} $fg={badgeTextColor}>
+              {step.legType === 'BUS' && isNightBusOnly ? (
+                <span aria-hidden="true" style={{ fontSize: 19, lineHeight: 1 }}>
+                  🌙
+                </span>
+              ) : (
+                (step.legType === 'BUS' || step.legType === 'SUBWAY') && (
+                  <TransitModeMiniIcon legType={step.legType} size={20} />
+                )
+              )}
+              <span>{lineBadgeLabel}</span>
+            </S.TransitLineBadge>
+          ) : (
+            <span />
+          )}
+
+          {arrivalButtonLabel && (
+            <S.BannerArrivalButton type="button" onClick={onOpenArrivalModal}>
+              <span>{arrivalButtonLabel}</span>
+              <S.BannerArrivalChevron aria-hidden="true">▾</S.BannerArrivalChevron>
+            </S.BannerArrivalButton>
+          )}
+        </S.BannerBadgeRow>
+      )}
+      <S.Headline>{displayHeadline}</S.Headline>
+      {showInstruction && <S.InstructionText>{step.instruction}</S.InstructionText>}
+      {displaySubText && <S.SubText>{displaySubText}</S.SubText>}
+    </S.InstructionBanner>
+  );
+});
+
+export const TransitFooter = memo(function TransitFooter({
+  step,
+  legs,
+  liveShelter,
+  canGoPrevStep,
+  arrivalModalOpen,
+  onCloseArrivalModal,
+  onNextStep,
+  onPrevStep,
+}: TransitFooterProps) {
+  const buttonLabel =
+    step.actionLabel ||
+    (step.kind === 'boarding'
+      ? '탔어요'
+      : step.kind === 'riding'
+        ? '내렸어요'
+        : '정류장에 도착했어요');
+
+  const activeShelter = liveShelter ?? step.shelterNearby ?? null;
+  const hasShelter = Boolean(activeShelter);
+
+  const {
+    targetBusLeg,
+    targetSubwayLeg,
+    boardingPoint,
+    boardingStopName,
+    subwayStationName,
+    otherBusNames,
+    hasOtherBuses,
+    canShowSingleBusArrival,
+    canShowSubwayArrival,
+  } = useMemo(() => resolveTransitArrivalTargets(step, legs), [legs, step]);
+
+  const showBusModal = arrivalModalOpen && (hasOtherBuses || canShowSingleBusArrival);
+  const showSubwayModal = arrivalModalOpen && canShowSubwayArrival;
   const badgeColor = step.lineColor || DEFAULT_TRANSIT_COLOR;
   const badgeTextColor = step.lineTextColor || DEFAULT_TRANSIT_TEXT_COLOR;
 
@@ -138,39 +240,18 @@ export const TransitFooter = memo(function TransitFooter({
       )}
 
       <S.BottomActions>
-        {hasOtherBuses && (
-          <Button
-            variant="secondary"
-            size="md"
-            fullWidth
-            onClick={() => setBusModalStepId(step.id)}
+        <S.TransitActionRow>
+          <S.TransitPrevStepButton
+            type="button"
+            disabled={!canGoPrevStep}
+            onClick={onPrevStep}
           >
-            다른 버스 {otherBusNames.length}개 더 보기
-          </Button>
-        )}
-        {canShowSingleBusArrival && (
-          <Button
-            variant="secondary"
-            size="md"
-            fullWidth
-            onClick={() => setBusModalStepId(step.id)}
-          >
-            실시간 도착 정보 보기
-          </Button>
-        )}
-        {canShowSubwayArrival && (
-          <Button
-            variant="secondary"
-            size="md"
-            fullWidth
-            onClick={() => setSubwayModalStepId(step.id)}
-          >
-            실시간 도착 정보 보기
-          </Button>
-        )}
-        <Button variant="primary" fullWidth onClick={onNextStep}>
-          {buttonLabel}
-        </Button>
+            이전 단계로
+          </S.TransitPrevStepButton>
+          <S.TransitPrimaryAction type="button" onClick={onNextStep}>
+            {buttonLabel}
+          </S.TransitPrimaryAction>
+        </S.TransitActionRow>
       </S.BottomActions>
 
       <OtherBusesModal
@@ -189,7 +270,7 @@ export const TransitFooter = memo(function TransitFooter({
               }
             : null
         }
-        onClose={() => setBusModalStepId(null)}
+        onClose={onCloseArrivalModal}
       />
 
       <SubwayArrivalsModal
@@ -205,7 +286,7 @@ export const TransitFooter = memo(function TransitFooter({
               }
             : null
         }
-        onClose={() => setSubwayModalStepId(null)}
+        onClose={onCloseArrivalModal}
       />
     </>
   );

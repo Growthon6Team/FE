@@ -6,7 +6,7 @@ export interface TransitColorStyle {
   label: string;
 }
 
-export const WALK_ROUTE_COLOR = '#1b7a3e';
+export const WALK_ROUTE_COLOR = '#374151';
 export const WALK_TEXT_COLOR = '#FFFFFF';
 export const DEFAULT_TRANSIT_COLOR = '#808080';
 export const DEFAULT_TRANSIT_TEXT_COLOR = '#FFFFFF';
@@ -45,7 +45,7 @@ export interface LegColorInput {
 
 /**
  * 경로 구간(도보 / 버스 / 지하철)의 색상을 결정합니다.
- * - 도보(WALK): 기존 도보 스타일(#1b7a3e)을 유지합니다.
+ * - 도보(WALK): 대중교통 노선 색과 겹치지 않는 차콜(#374151)을 사용합니다.
  * - 버스/지하철(BUS/SUBWAY): 별도 프론트 매핑 없이 서버가 내려준 color / textColor를 그대로 사용하며,
  *   누락·오류 시 기본값(배경 #808080, 글자 #FFFFFF)을 적용합니다.
  */
@@ -60,14 +60,7 @@ export function resolveLegColor(leg: LegColorInput): TransitColorStyle {
 
   const color = normalizeHexColor(leg.color) ?? DEFAULT_TRANSIT_COLOR;
   const textColor = normalizeHexColor(leg.textColor) ?? DEFAULT_TRANSIT_TEXT_COLOR;
-  const routeTypeLabel =
-    typeof leg.routeType === 'string' &&
-    leg.routeType.trim().length > 0 &&
-    !/^\d+$/.test(leg.routeType.trim())
-      ? leg.routeType.trim()
-      : leg.legType === 'SUBWAY'
-        ? '지하철'
-        : '버스';
+  const routeTypeLabel = leg.legType === 'SUBWAY' ? '전철' : '버스';
 
   return {
     color,
@@ -92,10 +85,10 @@ export function formatLegBadgeLabel(leg: RouteLegDto): string {
 }
 
 const UNAMBIGUOUS_TRANSIT_PREFIX_PATTERN =
-  /^(?:수도권|광역전철|광역철도|도시철도|지하철|전철|광역버스|간선버스|지선버스|일반버스|마을버스|순환버스|심야버스|좌석버스|공항버스|급행버스|시외버스|고속버스|시내버스|농어촌버스)[\s·-]*/;
+  /^(?:수도권|광역전철|광역철도|도시철도|지하철|전철|광역버스|간선버스|지선버스|일반버스|마을버스|순환버스|심야버스|좌석버스|공항버스|급행버스|시외버스|고속버스|시내버스|농어촌버스)[\s·:-]*/;
 
 const SHORT_TRANSIT_PREFIX_PATTERN =
-  /^(?:광역급행|간선급행|직행좌석|광역|간선|지선|일반|마을|순환|심야|직행|좌석|급행|시외|고속|시내|농어촌|공항|버스)(?:[\s·-]+|(?=\d|[A-Za-z]))/;
+  /^(?:광역급행|간선급행|직행좌석|수도권|광역|간선|지선|일반|마을|순환|심야|직행|좌석|급행|시외|고속|시내|농어촌|공항|버스)(?:[\s·:-]+|(?=\d|[A-Za-z]|[가-힣]))/;
 
 /**
  * 노선명에서 "간선:", "지선:", "광역", "전철", "수도권" 등의 분류 키워드를 제거하고

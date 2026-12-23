@@ -41,6 +41,35 @@ function Result({
     }
   };
 
+  const renderSelectedCard = (place: Place, marginBottom?: number) => (
+    <S.CandidateCard
+      key={place.id}
+      role="button"
+      tabIndex={0}
+      $selected
+      onClick={onConfirm}
+      onKeyDown={(event) => handleCardKeyDown(event, true, place.id)}
+      aria-pressed="true"
+      style={marginBottom ? { marginBottom } : undefined}
+    >
+      <S.CardTextColumn>
+        <S.SelectedBadge>선택됨</S.SelectedBadge>
+        <S.CandidateName>{place.name}</S.CandidateName>
+        <S.CandidateAddress>{place.address}</S.CandidateAddress>
+      </S.CardTextColumn>
+      <S.CardConfirmButton
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onConfirm();
+        }}
+      >
+        <CheckMarkIcon size={20} />
+        {confirmLabel}
+      </S.CardConfirmButton>
+    </S.CandidateCard>
+  );
+
   return (
     <>
       {isSearching && (
@@ -55,31 +84,7 @@ function Result({
             {isOrigin ? '여기서 출발할까요?' : '이 장소가 맞나요?'}
           </S.PromptHeading>
 
-          <S.CandidateCard
-            role="button"
-            tabIndex={0}
-            $selected
-            onClick={onConfirm}
-            onKeyDown={(event) => handleCardKeyDown(event, true, singlePlace.id)}
-            aria-pressed="true"
-            style={{ marginBottom: 24 }}
-          >
-            <S.CardTopRow>
-              <S.SelectedBadge>선택됨</S.SelectedBadge>
-              <S.CardConfirmButton
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onConfirm();
-                }}
-              >
-                <CheckMarkIcon size={15} />
-                {confirmLabel}
-              </S.CardConfirmButton>
-            </S.CardTopRow>
-            <S.CandidateName>{singlePlace.name}</S.CandidateName>
-            <S.CandidateAddress>{singlePlace.address}</S.CandidateAddress>
-          </S.CandidateCard>
+          {renderSelectedCard(singlePlace, 24)}
         </>
       ) : (
         <>
@@ -90,37 +95,20 @@ function Result({
           <S.CandidateList>
             {deferredResults.map((place) => {
               const selected = place.id === selectedPlaceId;
+              if (selected) {
+                return renderSelectedCard(place);
+              }
+
               return (
                 <S.CandidateCard
                   key={place.id}
                   role="button"
                   tabIndex={0}
-                  $selected={selected}
-                  onClick={() => {
-                    if (selected) {
-                      onConfirm();
-                      return;
-                    }
-                    onSelectPlace(place.id);
-                  }}
-                  onKeyDown={(event) => handleCardKeyDown(event, selected, place.id)}
-                  aria-pressed={selected}
+                  $selected={false}
+                  onClick={() => onSelectPlace(place.id)}
+                  onKeyDown={(event) => handleCardKeyDown(event, false, place.id)}
+                  aria-pressed={false}
                 >
-                  {selected && (
-                    <S.CardTopRow>
-                      <S.SelectedBadge>선택됨</S.SelectedBadge>
-                      <S.CardConfirmButton
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onConfirm();
-                        }}
-                      >
-                        <CheckMarkIcon size={15} />
-                        {confirmLabel}
-                      </S.CardConfirmButton>
-                    </S.CardTopRow>
-                  )}
                   <S.CandidateName>{place.name}</S.CandidateName>
                   <S.CandidateAddress>{place.address}</S.CandidateAddress>
                 </S.CandidateCard>

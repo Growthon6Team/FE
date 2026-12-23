@@ -27,6 +27,7 @@ import type { RouteLegDto, ShelterSpot } from '../../types/route';
 import { haversineMeters, type GeoPosition } from '../../utils/location';
 import { logger } from '../../utils/logger';
 import { projectOntoRoute, resolveStepLegIndex } from '../../utils/routeGeometry';
+import { formatShortTransitName } from '../../utils/transitColors';
 import Arrived from './Arrived';
 import * as S from './NavigationPage.styles';
 import StopGuide from './StopGuide';
@@ -65,6 +66,7 @@ function NavigationPage() {
   const notifiedShelterIds = useNavigationStore((state) => state.notifiedShelterIds);
   const showStopModal = useNavigationStore((state) => state.showStopModal);
   const nextStep = useNavigationStore((state) => state.nextStep);
+  const prevStep = useNavigationStore((state) => state.prevStep);
   const setStepIndex = useNavigationStore((state) => state.setStepIndex);
   const setStatus = useNavigationStore((state) => state.setStatus);
   const markShelterNotified = useNavigationStore((state) => state.markShelterNotified);
@@ -72,6 +74,7 @@ function NavigationPage() {
   const resetNavigation = useNavigationStore((state) => state.resetNavigation);
 
   const [rerouteStatus, setRerouteStatus] = useState<MapRerouteStatus>('idle');
+  const [arrivalModalStepId, setArrivalModalStepId] = useState<string | null>(null);
   const [enrichedLegsState, setEnrichedLegsState] = useState<{
     routeId: string;
     legs: RouteLegDto[];
@@ -269,6 +272,50 @@ function NavigationPage() {
     ],
   );
 
+  const liveRemainingStops = useMemo<number | null>(() => {
+    if (!geoPosition || !currentStep || currentStep.kind !== 'riding') return null;
+
+    const legIdx = resolveStepLegIndex(currentStep);
+    const ridingLeg = activeLegs?.[legIdx];
+    if (!ridingLeg) return null;
+
+    const stops = Array.isArray(ridingLeg.stops) ? ridingLeg.stops : [];
+    if (stops.length >= 2) {
+      let nearestIdx = 0;
+      let nearestDist = Infinity;
+      for (let i = 0; i < stops.length; i += 1) {
+        const dist = haversineMeters(geoPosition, stops[i]);
+        if (dist < nearestDist) {
+          nearestDist = dist;
+          nearestIdx = i;
+        }
+      }
+      // GPS가 해당 대중교통 노선 근처(2.5km 이내)일 때만 실시간 정거장 수 반영
+      if (nearestDist <= 2500) {
+        const lastIdx = stops.length - 1;
+        const remaining = Math.max(0, lastIdx - nearestIdx);
+        return remaining;
+      }
+    }
+
+    // 경유 정류장 좌표 배열이 없는 경우, 구간 경로 진행률 기반으로 남은 정거장 수 추정
+    const totalStops = currentStep.remainingStops ?? ridingLeg.stationCount;
+    if (
+      typeof totalStops === 'number' &&
+      totalStops > 0 &&
+      Array.isArray(ridingLeg.path) &&
+      ridingLeg.path.length >= 2
+    ) {
+      const legProj = projectOntoRoute([ridingLeg], geoPosition);
+      if (legProj && legProj.totalDistanceMeters > 0 && legProj.distanceFromRouteMeters <= 1500) {
+        const ratio = Math.min(1, Math.max(0, legProj.remainingDistanceMeters / legProj.totalDistanceMeters));
+        return Math.max(0, Math.round(totalStops * ratio));
+      }
+    }
+
+    return null;
+  }, [activeLegs, currentStep, geoPosition]);
+
   const liveNearbyShelter = useMemo<ShelterSpot | null>(() => {
     if (!geoPosition || !selectedRoute?.shelters.length) return null;
     let closest: ShelterSpot | null = null;
@@ -415,7 +462,7 @@ function NavigationPage() {
       message =
         currentStep.kind === 'walk' && hasDistanceInInstruction
           ? currentStep.instruction
-          : `${currentStep.headline}. ${currentStep.instruction}`;
+          : [currentStep.headline, currentStep.instruction].filter(Boolean).join('. ');
     }
 
     if (!speakKey || !message || lastSpokenKeyRef.current === speakKey) {
@@ -467,7 +514,7 @@ function NavigationPage() {
       });
     }
     startTransition(() => {
-      navigate('/route-select');
+      navigate('/route-select', { replace: true });
     });
   }, [
     cancelPendingReroute,
@@ -481,8 +528,24 @@ function NavigationPage() {
   ]);
 
   const handleAdvanceStep = useCallback(() => {
+    setArrivalModalStepId(null);
     nextStep(steps.length);
   }, [nextStep, steps.length]);
+
+  const handlePrevStep = useCallback(() => {
+    setArrivalModalStepId(null);
+    prevStep();
+  }, [prevStep]);
+
+  const handleOpenArrivalModal = useCallback(() => {
+    if (currentStep) {
+      setArrivalModalStepId(currentStep.id);
+    }
+  }, [currentStep]);
+
+  const handleCloseArrivalModal = useCallback(() => {
+    setArrivalModalStepId(null);
+  }, []);
 
   const handleContinueStopModal = useCallback(() => {
     setShowStopModal(false);
@@ -502,9 +565,9 @@ function NavigationPage() {
   );
   const activeShelter = liveNearbyShelter ?? currentStep?.shelterNearby ?? null;
   const deferredShelter = useDeferredValue(activeShelter);
+  const shortCurrentBus = formatShortTransitName(currentStep?.busNumber);
   const deferredBusStopLabel = useDeferredValue(
-    currentStep?.stopName ??
-      (currentStep?.busNumber ? `${currentStep.busNumber}번 정류장` : undefined),
+    currentStep?.stopName ?? (shortCurrentBus ? `${shortCurrentBus}번 정류장` : undefined),
   );
 
   if (!destination || !selectedRoute || !currentStep) {
@@ -539,6 +602,9 @@ function NavigationPage() {
   return (
     <S.Container>
       <S.TopBar>
+        <S.TopButton type="button" onClick={handleReroute}>
+          이전
+        </S.TopButton>
         <S.TopButton type="button" onClick={() => setShowStopModal(true)}>
           안내 종료
         </S.TopButton>
@@ -586,7 +652,12 @@ function NavigationPage() {
           {isWalkStep ? (
             <WalkHeader step={currentStep} remainingDestMeters={remainingDestMeters} />
           ) : (
-            <TransitHeader step={currentStep} />
+            <TransitHeader
+              step={currentStep}
+              legs={activeLegs}
+              liveRemainingStops={liveRemainingStops}
+              onOpenArrivalModal={handleOpenArrivalModal}
+            />
           )}
 
           <S.MapSlot $compact={hasActiveShelter}>
@@ -618,7 +689,11 @@ function NavigationPage() {
               step={currentStep}
               legs={activeLegs}
               liveShelter={liveNearbyShelter}
+              canGoPrevStep={safeStepIndex > 0}
+              arrivalModalOpen={arrivalModalStepId === currentStep.id}
+              onCloseArrivalModal={handleCloseArrivalModal}
               onNextStep={handleAdvanceStep}
+              onPrevStep={handlePrevStep}
             />
           )}
         </>

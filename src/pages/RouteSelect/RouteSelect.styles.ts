@@ -109,7 +109,7 @@ export const RouteCard = styled.div<{ $selected: boolean }>`
   width: 100%;
   padding: 18px 20px;
   border: ${({ $selected }) =>
-    $selected ? '3px solid var(--color-border)' : '2px solid var(--color-border)'};
+    $selected ? '4.2px solid var(--color-border)' : '2px solid #8999ae'};
   border-radius: var(--radius-md);
   background-color: ${({ $selected }) =>
     $selected ? 'var(--color-bg-selected)' : 'var(--color-bg-surface)'};
@@ -122,50 +122,18 @@ export const RouteCard = styled.div<{ $selected: boolean }>`
   }
 `;
 
-export const CardTopRow = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  margin-bottom: 4px;
-`;
-
 export const SelectedBadge = styled.span`
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 11px;
-  border: 1.5px solid var(--color-border);
+  margin-bottom: 4px;
+  padding: 4px 12px;
   border-radius: var(--radius-sm);
-  background-color: var(--color-bg-surface);
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--color-text-brand);
-  white-space: nowrap;
-`;
-
-export const CardConfirmButton = styled.button`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 7px 14px;
-  border: none;
-  border-radius: var(--radius-pill);
   background-color: var(--color-bg-primary);
-  color: var(--color-text-inverse);
   font-size: 15px;
-  font-weight: 800;
-  line-height: 1.2;
+  font-weight: 700;
+  color: var(--color-text-inverse);
   white-space: nowrap;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(13, 42, 82, 0.22);
-  flex-shrink: 0;
-
-  &:active {
-    opacity: 0.88;
-  }
 `;
 
 export const RouteTag = styled.span`
@@ -200,19 +168,26 @@ export const LegSummaryBox = styled.div`
 
 export const LegColorBar = styled.div`
   display: flex;
+  align-items: center;
   width: 100%;
-  height: 10px;
+  height: 12px;
   border-radius: var(--radius-pill);
   overflow: hidden;
-  background-color: var(--color-bg-muted);
-  gap: 2px;
+  background-color: transparent;
+  gap: 4px;
 `;
 
-export const LegBarSegment = styled.span<{ $color: string; $flex: number }>`
+export const LegBarSegment = styled.span<{ $color: string; $flex: number; $dashed?: boolean }>`
   flex: ${({ $flex }) => Math.max(1, $flex)} 1 0%;
-  min-width: 10px;
-  height: 100%;
-  background-color: ${({ $color }) => $color};
+  min-width: 16px;
+  height: ${({ $dashed }) => ($dashed ? '10px' : '100%')};
+  border-radius: ${({ $dashed }) => ($dashed ? '0' : 'var(--radius-pill)')};
+  background-color: ${({ $color, $dashed }) => ($dashed ? 'transparent' : $color)};
+  background-image: ${({ $color, $dashed }) =>
+    $dashed ? `radial-gradient(circle, ${$color} 4.2px, transparent 4.8px)` : 'none'};
+  background-size: ${({ $dashed }) => ($dashed ? '16px 10px' : 'auto')};
+  background-position: left center;
+  background-repeat: repeat-x;
 `;
 
 export const LegChipList = styled.div`
@@ -290,12 +265,12 @@ export const LegChipChevron = styled.span`
 `;
 
 export const LegArrow = styled.span<{ $hidden?: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  width: 12px;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--color-text-muted);
+  width: 22px;
+  color: var(--color-text-primary);
   visibility: ${({ $hidden }) => ($hidden ? 'hidden' : 'visible')};
 `;
 

@@ -19,6 +19,7 @@ import {
 import {
   DEFAULT_TRANSIT_COLOR,
   WALK_ROUTE_COLOR,
+  formatShortTransitName,
   resolveLegColor,
 } from '../../utils/transitColors';
 import {
@@ -531,7 +532,7 @@ function MapView({
         title:
           legStops[0]?.name ||
           leg.startStopName ||
-          leg.routeName ||
+          formatShortTransitName(leg.routeName) ||
           (leg.legType === 'SUBWAY' ? '승차 역' : '승차 정류장'),
       });
       checkpointMarkersRef.current.push(boardingMarker);
@@ -562,7 +563,7 @@ function MapView({
           title:
             (legStops.length >= 2 ? legStops[legStops.length - 1]?.name : '') ||
             leg.endStopName ||
-            leg.routeName ||
+            formatShortTransitName(leg.routeName) ||
             (leg.legType === 'SUBWAY' ? '하차 역' : '하차 정류장'),
         });
         checkpointMarkersRef.current.push(alightingMarker);
@@ -676,9 +677,9 @@ function MapView({
         addPolyline({
           points: segment.path,
           color: legColor,
-          weight: ROUTE_PASSED_WEIGHT,
+          weight: segment.legType === 'WALK' ? 5 : ROUTE_PASSED_WEIGHT,
           opacity: ROUTE_PASSED_OPACITY,
-          style: segment.legType === 'WALK' ? 'dash' : 'solid',
+          style: segment.legType === 'WALK' ? 'dot' : 'solid',
           outline: false,
           zIndex: 1,
         });
@@ -711,9 +712,9 @@ function MapView({
           addPolyline({
             points: segment.path,
             color: legStyle.color,
-            weight: ROUTE_LINE_WEIGHT,
+            weight: 6,
             opacity: 0.98,
-            style: 'dash',
+            style: 'dot',
             outline: true,
             zIndex: 3,
           });
@@ -747,9 +748,9 @@ function MapView({
       addPolyline({
         points: [originCoords, destinationCoords],
         color: mode === 'walk' ? ROUTE_COLOR_WALK : ROUTE_COLOR_TRANSIT,
-        weight: ROUTE_LINE_WEIGHT,
+        weight: mode === 'walk' ? 6 : ROUTE_LINE_WEIGHT,
         opacity: 0.98,
-        style: mode === 'walk' ? 'dash' : 'solid',
+        style: mode === 'walk' ? 'dot' : 'solid',
         outline: true,
         zIndex: 4,
       });

@@ -103,7 +103,7 @@ export const ChangeButton = styled.button`
 `;
 
 export const Section = styled.section`
-  margin-top: 26px;
+  margin-top: 50px;
 `;
 
 export const SectionTitle = styled.h2`
@@ -123,7 +123,7 @@ export const InputMethodGrid = styled.div`
 `;
 
 export const MethodTitle = styled.span`
-  font-size: 21px;
+  font-size: 30px;
   font-weight: 800;
   line-height: 1.25;
   color: var(--color-text-brand);

@@ -311,11 +311,7 @@ function RouteSelect() {
     if (fetchStatus === 'error' && transportMode === 'transit') {
       setTransportMode('walk');
     }
-    if (window.history.length > 1) {
-      navigate(-1);
-      return;
-    }
-    navigate('/main', { replace: true });
+    navigate('/search/destination', { replace: true });
   };
 
   const handleGoHome = () => {
@@ -459,11 +455,9 @@ function RouteSelect() {
         <>
           <S.HeaderBlock>
             <S.RouteHeading>{withDirectionParticle(destination.name)} 가는 길</S.RouteHeading>
-            <S.RouteSubHeading>
-              {transportMode === 'transit'
-                ? '버스·지하철 + 걷기 편한 길'
-                : '걷기 편한 길을 골라요'}
-            </S.RouteSubHeading>
+            {transportMode === 'walk' && (
+              <S.RouteSubHeading>걷기 편한 길을 골라요</S.RouteSubHeading>
+            )}
           </S.HeaderBlock>
 
           {modeTabGrid}
@@ -535,19 +529,10 @@ function RouteSelect() {
                   onKeyDown={handleCardKeyDown}
                 >
                   {selected && (
-                    <S.CardTopRow>
-                      <S.SelectedBadge>선택됨</S.SelectedBadge>
-                      <S.CardConfirmButton
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          handleStartNavigation();
-                        }}
-                      >
-                        <CheckMarkIcon size={15} />
-                        이 길로 안내 시작
-                      </S.CardConfirmButton>
-                    </S.CardTopRow>
+                    <S.SelectedBadge>
+                      <CheckMarkIcon size={14} />
+                      선택됨
+                    </S.SelectedBadge>
                   )}
                   <S.RouteTag>{titleText}</S.RouteTag>
                   <S.RouteMetric>{route.summary}</S.RouteMetric>
@@ -564,6 +549,7 @@ function RouteSelect() {
                                 key={`${route.id}-bar-${legIndex}`}
                                 $color={style.color}
                                 $flex={Math.max(1, Math.round((leg.time || 60) / 60))}
+                                $dashed={leg.legType === 'WALK'}
                               />
                             );
                           })}
@@ -649,7 +635,15 @@ function RouteSelect() {
                                   </S.LegChip>
                                 )}
                                 <S.LegArrow aria-hidden="true" $hidden={!hasNextLeg}>
-                                  →
+                                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                                    <path
+                                      d="M3 10H16M16 10L11 5M16 10L11 15"
+                                      stroke="currentColor"
+                                      strokeWidth="2.8"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+                                  </svg>
                                 </S.LegArrow>
                               </S.LegChipItem>
                             );
@@ -941,6 +935,17 @@ function RouteSelect() {
               );
             })}
           </S.RouteList>
+
+          <S.BottomActions>
+            <Button
+              variant="primary"
+              fullWidth
+              disabled={!selectedRouteId && deferredRoutes.length === 0}
+              onClick={handleStartNavigation}
+            >
+              이 길로 안내 시작
+            </Button>
+          </S.BottomActions>
         </>
       )}
     </S.Container>
